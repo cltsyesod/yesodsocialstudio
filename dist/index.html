@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#141121">
+<meta name="theme-color" content="#111b29">
 <title>Yesod · Social Studio</title>
 <link rel="stylesheet" href="studio.css">
 <script type="module" src="studio.mjs"></script>
@@ -18,16 +18,16 @@
   <label class="workspace-label" for="workspace">Organização</label>
   <select id="workspace"></select>
   <nav aria-label="Menu principal">
-    <a href="#inicio"><span>◫</span> Visão geral</a>
-    <a href="#fluxos"><span>ϟ</span> Automações</a>
-    <a href="#conteudo"><span>✦</span> Produção de conteúdo</a>
-    <a href="#marca"><span>◈</span> Perfil da marca</a>
-    <a href="#conexoes"><span>◎</span> Contas e acessos</a>
+    <a href="#inicio"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x='3' y='3' width='7' height='7' rx='1'/><rect x='14' y='3' width='7' height='7' rx='1'/><rect x='3' y='14' width='7' height='7' rx='1'/><rect x='14' y='14' width='7' height='7' rx='1'/></svg> Visão geral</a>
+    <a href="#fluxos"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x='3' y='4' width='6' height='6' rx='1'/><rect x='15' y='14' width='6' height='6' rx='1'/><path d='M6 10v7h9'/></svg> Automações</a>
+    <a href="#conteudo"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d='M8 3h8l4 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z'/><path d='M15 3v5h5M8 12h8M8 16h8'/></svg> Produção de conteúdo</a>
+    <a href="#marca"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x='3' y='4' width='18' height='16' rx='2'/><path d='m3 16 5-5 4 4 3-3 6 6M15 9h.01'/></svg> Perfil da marca</a>
+    <a href="#conexoes"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d='M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m3 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2'/></svg> Contas e acessos</a>
   </nav>
-  <footer><span class="owner">Y</span><span><b>Painel Yesod</b><small id="session-label">Prévia local</small></span></footer>
+  <footer><span class="owner" aria-hidden="true">Y</span><span><b>Yesod Social Studio</b><small id="session-label">Dados neste navegador</small></span></footer>
 </aside>
 <div class="stage">
-  <header class="topbar"><span id="crumb"></span><span id="environment" class="signal"></span></header>
+  <header class="topbar"><div class="breadcrumbs"><span id="crumb"></span><span class="breadcrumb-separator" aria-hidden="true">/</span><strong id="crumb-page"></strong></div><span id="environment" class="signal"></span></header>
   <main id="main"></main>
 </div>
 </div>

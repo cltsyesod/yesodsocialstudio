@@ -22,7 +22,7 @@ const storage='yesod-studio-rebuild-v1'
 let data=structuredClone(original)
 try {const saved=JSON.parse(localStorage.getItem(storage));if(saved?.orgs?.length)data=saved} catch {}
 let orgId=data.orgs[0].id
-let editor=null, flowTab='rules'
+let editor=null, flowTab='rules', flowSearch=''
 let privateMode=false, revision=null, available=false, liveAccounts=[], artReady=false, liveLogs=[], saving=false, toastTimer
 const page=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'inicio'
 const brand=()=>data.orgs.find(org=>org.id===orgId) || data.orgs[0]
@@ -30,6 +30,7 @@ const scoped=key=>data[key].filter(item=>item.org===brand().id)
 const ident=()=>crypto.randomUUID()
 const byAccount=id=>data.accounts.find(account=>account.id===id)?.label || 'Conta indisponível'
 const canLive=id=>privateMode && liveAccounts.some(item=>item.id===id&&item.org===brand().id)
+const icons={"eye":"<svg class=\"ui-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d='M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6z'/><circle cx='12' cy='12' r='2'/></svg>","play":"<svg class=\"ui-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d='m8 5 12 7-12 7z'/></svg>","edit":"<svg class=\"ui-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d='m14 5 5 5M4 20l4-1L21 6l-3-3L5 16z'/></svg>","plus":"<svg class=\"ui-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d='M5 12h14M12 5v14'/></svg>","trash":"<svg class=\"ui-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d='M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'/></svg>","trigger":"<svg class=\"ui-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d='m13 2-9 12h7l-1 8 10-12h-7z'/></svg>","filter":"<svg class=\"ui-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d='M3 5h18l-7 8v5l-4 2v-7z'/></svg>","message":"<svg class=\"ui-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d='M3 5h18v11H9l-6 4zM7 9h10m-10 3h7'/></svg>","channel":"<svg class=\"ui-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d='m3 11 18-7-7 17-3-8zM11 13 21 4'/></svg>","search":"<svg class=\"ui-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx='10.5' cy='10.5' r='5.5'/><path d='m15 15 5 5'/></svg>"}
 const toLabel=(value,choices)=>choices[value]||value
 const status=(value,choices)=>{const item=choices[value]||[value,'neutral'];return pill(...item)}
 const longDate=value=>new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(new Date(value))
@@ -39,7 +40,7 @@ const field=(label,contents)=>'<label>'+label+contents+'</label>'
 const input=(name,value='',settings='')=>'<input name="'+name+'" value="'+esc(value)+'" '+settings+'>'
 const textarea=(name,value='',settings='')=>'<textarea name="'+name+'" '+settings+'>'+esc(value)+'</textarea>'
 const select=(name,choices,selected='')=>'<select name="'+name+'">'+Object.entries(choices).map(([key,label])=>'<option value="'+esc(key)+'" '+(key===selected?'selected':'')+'>'+esc(label)+'</option>').join('')+'</select>'
-const button=(label,action,id='',variant='')=>'<button type="button" class="btn '+variant+'" data-action="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>'
+const button=(label,action,id='',variant='',icon='')=>'<button type="button" class="btn '+variant+'" data-action="'+action+'" data-id="'+esc(id)+'">'+(icons[icon]||'')+esc(label)+'</button>'
 const submit=label=>'<button class="btn primary" type="submit">'+esc(label)+'</button>'
 const pill=(label,variant='')=>'<span class="pill '+variant+'">'+esc(label)+'</span>'
 const lead=(title,detail,actions='')=>'<div class="lead"><div><h1>'+title+'</h1><p>'+detail+'</p></div><div class="actions">'+actions+'</div></div>'
@@ -108,9 +109,10 @@ function modal(title,body,action,handler){
 
 function render(){
   $('#workspace').innerHTML=data.orgs.map(org=>'<option value="'+esc(org.id)+'" '+(org.id===brand().id?'selected':'')+'>'+esc(org.name)+'</option>').join('')
-  $('#crumb').textContent=brand().name+' / '+pages[page()]
-  $('#environment').textContent=privateMode?'Ambiente privado':'Prévia · dados locais'
-  $('#session-label').textContent=privateMode?'Sessão autenticada':'Prévia local'
+  $('#crumb').textContent=brand().name
+  $('#crumb-page').textContent=pages[page()]
+  $('#environment').textContent=privateMode?'Ambiente privado':'Dados locais'
+  $('#session-label').textContent=privateMode?'Sessão autenticada':'Dados neste navegador'
   document.querySelectorAll('.rail nav a').forEach(item=>{
     if(item.hash==='#'+page())item.setAttribute('aria-current','page')
     else item.removeAttribute('aria-current')
@@ -118,11 +120,16 @@ function render(){
   main.innerHTML={inicio:overview,fluxos:()=>editor?flowCanvas():flowsPage(),conteudo:contentPage,marca:brandPage,conexoes:connections}[page()]()
   if(page()==='marca')$('#brand-form').onsubmit=saveBrand
   if(page()==='fluxos'&&editor)bindCanvas()
+  const search=$('#flow-search')
+  if(search)search.oninput=event=>{
+    flowSearch=event.target.value
+    $('#flow-results').innerHTML=flowCards()
+  }
 }
 
 function overview(){
   const counts=[['Automações ativas',scoped('flows').filter(x=>['test','live'].includes(x.status)).length,'Nas contas desta organização'],['Em aprovação',scoped('posts').filter(x=>x.status==='review').length,'Na fila de conteúdo'],['Contas cadastradas',scoped('accounts').length,'Perfis vinculados à organização']]
-  return '<div class="welcome"><div>'+pill('Organização selecionada')+'<h1>'+esc(brand().name)+'</h1><p>Acompanhe os fluxos de atendimento e o que está em produção para o Instagram.</p></div></div>'+
+  return lead('Visão geral','Acompanhe as automações e a produção de conteúdo desta organização.')+
     '<div class="grid">'+counts.map(([title,n,detail])=>'<article class="tile"><h2>'+title+'</h2><strong>'+n+'</strong><small>'+detail+'</small></article>').join('')+'</div>'+
     '<div class="columns"><section class="panel">'+head('Fila de aprovação','Posts enviados para revisão.','<a class="btn" href="#conteudo">Abrir produção</a>')+
     (scoped('posts').filter(x=>x.status==='review').map(post=>'<div class="row"><div><strong>'+esc(post.title||post.theme)+'</strong><small>'+esc(post.theme)+'</small></div>'+button('Revisar','post',post.id)+'</div>').join('')||empty('Nenhum post aguardando aprovação.'))+
@@ -130,7 +137,6 @@ function overview(){
     '<div class="notice">'+(privateMode?'Use o histórico de execuções para conferir o retorno da Meta.':'Teste as regras com eventos de exemplo. Envio real fica disponível na área privada após vincular a Meta.')+'</div></section></div>'
 }
 
-const flowGlyph={trigger:'ϟ',filter:'◇',message:'▤',channel:'➤'}
 const flowName={trigger:'Gatilho',filter:'Filtro',message:'Mensagem',channel:'Canal'}
 const flowKeys=Object.keys(flowName)
 const isActive=flow=>['test','live'].includes(flow.status)
@@ -142,7 +148,7 @@ function summary(flow,key){
   if(key==='message')return flow.action==='handoff'?'Registrar atendimento':flow.message||'Escreva a mensagem'
   return flow.account?(flow.action==='handoff'?'Atendimento · ':'Instagram Direct · ')+byAccount(flow.account):'Selecione uma conta'
 }
-const nodeLabel=(key,index)=>'<strong>'+flowGlyph[key]+' '+(index+1)+' · '+flowName[key]+'</strong>'
+const nodeLabel=key=>'<strong><span class="step-icon">'+icons[key]+'</span>'+flowName[key]+'</strong>'
 
 const organizationFields=()=>Array.isArray(brand().fields)?brand().fields:[]
 const customLabels=()=>Object.fromEntries(organizationFields().map(item=>[item.key,item.label]))
@@ -234,25 +240,34 @@ function runPreview(flow,event,overrides={}){
 
 function flowsPage(){
   const on=brand().autoEnabled===true
-  const rules=scoped('flows')
+  const heading=lead('Automações','Gerencie regras para comentários e mensagens do Instagram.',
+    flowTab==='rules'?button('Nova automação','flow','','primary','plus'):'')
   const tabs='<div class="channel-tabs" aria-label="Área de automações">'+
     [['rules','Automações'],['variables','Variáveis'],['history','Histórico']].map(([id,name])=>'<button type="button" data-action="flow-tab" data-id="'+id+
       '" aria-pressed="'+(flowTab===id)+'">'+name+'</button>').join('')+'</div>'
-  if(flowTab==='variables')return tabs+variablePage()
-  if(flowTab==='history')return tabs+'<section class="panel">'+head('Histórico de execuções','Resultados dos testes e envios do Instagram.',privateMode?button('Atualizar','logs'):'')+history()+'</section>'
-  return tabs+'<section class="panel automatic-card"><div><h2>Envio automático '+pill(on?'Ligado':'Desligado',on?'good':'wait')+'</h2>'+
-    '<p>Quando ligado, eventos do Instagram executam as automações ligadas nas contas autorizadas desta organização.</p></div>'+
-    '<div class="actions">'+toggle('Envio automático da organização','auto-toggle',on)+button('◉  Prévia geral','flow-preview-all')+'</div></section>'+
-    '<div class="section-head flow-heading"><h1>Automações</h1>'+button('+ Nova automação','flow','','primary')+'</div>'+
-    (rules.map(flow=>'<article class="panel flow library-flow"><div class="flow-title"><div class="flow-title-label">'+
-      toggle(flow.name,'library-flow-toggle',isActive(flow),flow.id)+'<h3>'+esc(flow.name)+'</h3>'+
-      pill(flow.status==='test'?'Ligada em teste':isActive(flow)?'Ligada':'Desligada',isActive(flow)?'good':'wait')+'</div>'+
-      '<div class="actions">'+button('◉  Prévia','test',flow.id)+button('▷  Testar envio','execute-test',flow.id)+
-      button('✎  Editar','flow',flow.id)+
-      '<button type="button" class="btn warn" aria-label="Excluir '+esc(flow.name)+'" data-action="delete-flow" data-id="'+esc(flow.id)+'">⌫</button></div></div>'+
-      '<div class="library-steps">'+flowKeys.map((key,index)=>'<div class="library-node node-'+key+'">'+nodeLabel(key,index)+'<span>'+esc(summary(flow,key))+'</span></div>'+
-        (index<3?'<span class="library-arrow" aria-hidden="true">→</span>':'')).join('')+'</div></article>').join('')||
-      '<div class="panel">'+empty('Nenhuma automação cadastrada.')+'</div>')
+  if(flowTab==='variables')return heading+tabs+variablePage()
+  if(flowTab==='history')return heading+tabs+'<section class="panel">'+head('Histórico de execuções','Resultados dos testes e envios do Instagram.',privateMode?button('Atualizar','logs'):'')+history()+'</section>'
+  const rules=scoped('flows')
+  return heading+tabs+'<section class="panel automatic-card"><div><h2>Envio automático '+pill(on?'Ligado':'Desligado',on?'good':'neutral')+'</h2>'+
+    '<p>Responde a eventos do Instagram nas contas autorizadas, conforme as regras ativas.</p></div>'+
+    '<div class="actions">'+toggle('Envio automático da organização','auto-toggle',on)+button('Prévia geral','flow-preview-all','','','eye')+'</div></section>'+
+    '<div class="flow-heading"><h2>Regras da organização <span class="count">'+rules.length+'</span></h2>'+
+    '<label class="flow-search">'+icons.search+'<input type="search" id="flow-search" aria-label="Buscar automações" value="'+esc(flowSearch)+'" placeholder="Buscar automações"></label></div>'+
+    '<div id="flow-results" aria-live="polite">'+flowCards()+'</div>'
+}
+
+function flowCards(){
+  const key=flowSearch.trim().toLocaleLowerCase('pt-BR')
+  const rules=scoped('flows').filter(flow=>!key||[flow.name,flow.keyword,byAccount(flow.account)].some(value=>String(value||'').toLocaleLowerCase('pt-BR').includes(key)))
+  return rules.map(flow=>'<article class="panel flow library-flow"><div class="flow-title"><div class="flow-title-label">'+
+    toggle(flow.name,'library-flow-toggle',isActive(flow),flow.id)+'<div class="flow-name"><h3>'+esc(flow.name)+'</h3><small>'+esc(byAccount(flow.account))+'</small></div>'+
+    pill(flow.status==='test'?'Ligada em teste':isActive(flow)?'Ligada':'Desligada',isActive(flow)?'good':'neutral')+'</div>'+
+    '<div class="actions">'+button('Prévia','test',flow.id,'','eye')+button('Testar envio','execute-test',flow.id,'','play')+
+    button('Editar','flow',flow.id,'','edit')+
+    '<button type="button" class="btn warn icon-button" aria-label="Excluir '+esc(flow.name)+'" data-action="delete-flow" data-id="'+esc(flow.id)+'">'+icons.trash+'</button></div></div>'+
+    '<div class="library-steps">'+flowKeys.map((key,index)=>'<div class="library-node node-'+key+'">'+nodeLabel(key)+'<span class="step-summary">'+esc(summary(flow,key))+'</span></div>'+
+      (index<3?'<span class="library-arrow" aria-hidden="true">→</span>':'')).join('')+'</div></article>').join('')||
+    '<div class="panel">'+empty(key?'Nenhuma regra corresponde à busca.':'Nenhuma automação cadastrada.')+'</div>'
 }
 
 function previewAll(){
@@ -335,19 +350,19 @@ function flowCanvas(){
     channel:field('Conta do Instagram',select('account',routes(),flow.account))+
       '<small>O fluxo só aceita eventos da conta selecionada.</small>'
   }
-  const card=(key,index)=>'<button type="button" class="canvas-node node-'+key+'" aria-pressed="'+(selected===key)+
-    '" data-action="canvas-select" data-id="'+key+'"><span class="node-port port-in"></span>'+nodeLabel(key,index)+
+  const card=key=>'<button type="button" class="canvas-node node-'+key+'" aria-pressed="'+(selected===key)+
+    '" data-action="canvas-select" data-id="'+key+'"><span class="node-port port-in"></span>'+nodeLabel(key)+
     '<span data-node-summary="'+key+'">'+esc(summary(flow,key))+'</span><span class="node-port port-out"></span></button>'
-  return '<div class="editor-toolbar"><div class="editor-name">'+button('← Automações','canvas-exit')+
+  return '<div class="editor-toolbar"><div class="editor-name">'+button('Automações','canvas-exit')+
     field('Nome da automação',input('name',flow.name,'id="flow-name" maxlength="100" placeholder="Nome da automação"'))+
     '</div><div class="actions">'+button('Prévia','canvas-preview')+button('Salvar automação','canvas-save','','primary')+'</div></div>'+
-    '<div class="editor-layout"><section class="board-canvas" aria-label="Fluxo da automação">'+
+    '<div class="editor-layout"><section class="canvas-frame panel"><header class="canvas-header"><h2>Fluxo da automação</h2><small>Selecione um bloco para editar</small></header><div class="board-canvas">'+
     '<div class="canvas-content"><div class="canvas-path">'+
-    card('trigger',0)+'<div class="canvas-link" aria-hidden="true">→</div>'+
-    '<div class="canvas-branch">'+card('filter',1)+'<div class="down-path"><span>Não</span></div>'+
+    card('trigger')+'<div class="canvas-link" aria-hidden="true">→</div>'+
+    '<div class="canvas-branch">'+card('filter')+'<div class="down-path"><span>Não</span></div>'+
     '<div class="stop-node">Encerrar</div></div><div class="canvas-link has-label"><small>Sim</small><span aria-hidden="true">→</span></div>'+
-    card('message',2)+'<div class="canvas-link" aria-hidden="true">→</div>'+card('channel',3)+'</div></div></section>'+
-    '<aside class="panel inspector">'+head(flowName[selected],'Configuração deste bloco.')+
+    card('message')+'<div class="canvas-link" aria-hidden="true">→</div>'+card('channel')+'</div></div></div></section>'+
+    '<aside class="panel inspector">'+head(flowName[selected])+
     '<form id="canvas-settings" class="forms">'+configs[selected]+'</form></aside></div>'
 }
 
@@ -502,7 +517,7 @@ function contentPage(){
   return lead('Produção de conteúdo','Do briefing à peça pronta para revisão.',button('+ Novo briefing','brief','','primary'))+
     '<div class="board">'+groups.map(([stage,label])=>{
       const posts=scoped('posts').filter(item=>item.status===stage||stage==='approved'&&item.status==='published')
-      return '<section class="lane"><h2>'+label+' · '+posts.length+'</h2>'+
+      return '<section class="lane lane-'+stage+'"><h2>'+label+' <span class="count">'+posts.length+'</span></h2>'+
         (posts.map(post=>'<article class="card">'+(post.art?postArt(post):pill(post.theme,'neutral'))+
           '<h3>'+esc(post.title||post.theme)+'</h3><p>'+esc((post.brief||post.caption||'').slice(0,135))+'</p>'+
           (post.status==='published'?status(post.status,stages):'')+button(post.status==='review'?'Revisar':'Abrir post','post',post.id)+'</article>').join('')||
@@ -738,7 +753,7 @@ async function initialize(){
   render()
 }
 
-$('#workspace').onchange=event=>{editor=null;orgId=event.target.value;render()}
+$('#workspace').onchange=event=>{editor=null;orgId=event.target.value;flowSearch='';render()}
 window.addEventListener('hashchange',()=>{if(page()!=='fluxos')editor=null;render()})
 document.addEventListener('click',async event=>{
   const btn=event.target.closest('[data-action]')
