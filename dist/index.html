@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f8fc">
+<title>Yesod Social Studio</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <a href="#automacoes" class="brand"><span class="brand-mark" aria-hidden="true">Y</span><span>yesod<span class="brand-accent">.</span><small>SOCIAL STUDIO</small></span></a>
+    <section class="workspace"><label for="workspace">ORGANIZAÇÃO</label><select id="workspace"></select></section>
+    <nav aria-label="Menu principal">
+      <span class="nav-label">ESPAÇO DE TRABALHO</span>
+      <button data-nav="automacoes"><span class="nav-icon">ϟ</span> Automações</button>
+      <button data-nav="estudio"><span class="nav-icon">✦</span> Estúdio de Conteúdo</button>
+      <button data-nav="contas"><span class="nav-icon">◎</span> Contas de Instagram</button>
+      <button data-nav="historico"><span class="nav-icon">◷</span> Histórico</button>
+    </nav>
+    <div class="sidebar-footer"><span class="avatar">CY</span><div><strong>Camila Yesod</strong><small>Superadmin</small></div></div>
+  </aside>
+  <div class="body">
+    <header class="topbar"><div class="breadcrumb">Yesod Studio <span>/</span> <strong id="crumb"></strong></div><span class="demo"><i></i> Ambiente de demonstração</span></header>
+    <main id="main"></main>
+  </div>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>
