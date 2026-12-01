@@ -1,4 +1,4 @@
-import {evaluate,validateFlow,triggerNames,actionNames} from './workflow.mjs'
+import {evaluate,validateFlow,triggerNames,actionNames,systemFields,fieldTypes,fieldKey,validFieldKey,validFieldValue,resolveFlow,messageKeys} from './workflow.mjs'
 const $=selector=>document.querySelector(selector)
 const main=$('#main'), dialog=$('#dialog')
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char])
@@ -144,12 +144,101 @@ function summary(flow,key){
 }
 const nodeLabel=(key,index)=>'<strong>'+flowGlyph[key]+' '+(index+1)+' · '+flowName[key]+'</strong>'
 
+const organizationFields=()=>Array.isArray(brand().fields)?brand().fields:[]
+const customLabels=()=>Object.fromEntries(organizationFields().map(item=>[item.key,item.label]))
+const fieldDefinition=key=>organizationFields().find(item=>item.key===key)
+const contactValues=(organization,account,contact)=>organization.contacts?.find(item=>item.account===account&&item.id===contact)?.values||{}
+const templateFields=()=>({...systemFields,...customLabels()})
+function fieldInput(definition,name,value=''){
+  if(definition.type==='boolean')return select(name,{'':'Em branco',Sim:'Sim','Não':'Não'},value)
+  return input(name,value,definition.type==='date'?'type="date"':definition.type==='number'?'inputmode="decimal" maxlength="40"':'maxlength="250"')
+}
+function variablePage(){
+  const list=organizationFields()
+  return '<div class="columns"><section class="panel">'+head('Campos personalizados','Variáveis reutilizáveis nas automações desta organização.',button('+ Novo campo','new-variable','','primary'))+
+    (list.map(item=>'<div class="row"><div><strong>'+esc(item.label)+'</strong><small><code>{{'+esc(item.key)+'}}</code> · '+esc(fieldTypes[item.type])+
+      (item.fallback?' · padrão: '+esc(item.fallback):'')+'</small></div>'+button('Editar','edit-variable',item.key)+'</div>').join('')||
+      empty('Crie um campo como cidade, serviço de interesse ou número do pedido.'))+
+    '<div class="row"><div><strong>Valores por contato</strong><small>Associe valores a um ID de contato e a uma conta do Instagram.</small></div>'+button('Editar contato','edit-contact')+'</div></section>'+
+    '<section class="panel">'+head('Campos do sistema','Preenchidos com os dados disponíveis no evento e na conta.')+
+    Object.entries(systemFields).map(([key,label])=>'<div class="row"><strong>'+esc(label)+'</strong><code>{{'+key+'}}</code></div>').join('')+
+    '<small>Nome e sobrenome dependem dos dados disponíveis. Telefone e e-mail podem ser cadastrados como campos personalizados.</small></section></div>'
+}
+function editVariable(existing){
+  const organization=brand()
+  const types=existing?{[existing.type]:fieldTypes[existing.type]}:fieldTypes
+  const host=modal(existing?'Editar campo':'Novo campo personalizado',
+    field('Nome do campo',input('label',existing?.label,'required maxlength="60" placeholder="Ex.: Serviço de interesse"'))+
+    field('Tipo',select('type',types,existing?.type||'text'))+
+    '<div id="field-fallback"></div>',
+    'Salvar campo',async values=>{
+      const label=String(values.get('label')).trim(), type=String(values.get('type'))
+      const key=existing?.key||'campo_'+fieldKey(label).slice(0,40), fallback=String(values.get('fallback')||'').trim()
+      if(!label||!validFieldKey(key))throw Error('Comece o nome do campo com uma letra.')
+      if(!existing&&organizationFields().some(item=>item.key===key))throw Error('Já existe um campo com essa variável.')
+      if(organizationFields().length>=40&&!existing)throw Error('Limite de 40 campos por organização.')
+      if(!validFieldValue(fallback,type))throw Error('O valor padrão não corresponde ao tipo do campo.')
+      const value={key,label,type,fallback}
+      await change(next=>{
+        const target=next.orgs.find(item=>item.id===organization.id)
+        target.fields=existing?(target.fields||[]).map(item=>item.key===key?value:item):[...(target.fields||[]),value]
+      },'Campo salvo.')
+      dialog.close()
+    })
+  const draw=()=>{host.querySelector('#field-fallback').innerHTML=field('Valor se o contato não tiver o campo',fieldInput({type:host.elements.type.value},'fallback',existing?.fallback))}
+  host.elements.type.onchange=draw;draw()
+}
+function editContact(){
+  const defs=organizationFields(), organization=brand()
+  if(!defs.length)throw Error('Crie um campo antes de cadastrar valores por contato.')
+  if(!scoped('accounts').length)throw Error('Cadastre uma conta em Contas e acessos.')
+  const form=modal('Campos do contato',
+    field('Conta do Instagram',select('account',routes()))+
+    field('ID do contato recebido no Instagram',input('contact','','required inputmode="numeric" pattern="[0-9]{5,30}" maxlength="30"'))+
+    (!privateMode?'<small>Na prévia, use IDs e informações fictícias.</small>':'')+
+    '<button type="button" class="btn" data-load-contact>Carregar campos</button><div class="forms" data-contact-fields></div>',
+    'Salvar valores',async fields=>{
+      const account=String(fields.get('account')), id=String(fields.get('contact'))
+      const values=Object.fromEntries(defs.map(item=>[item.key,String(fields.get(item.key)||'').trim()]).filter(([,value])=>value!==''))
+      if(form.dataset.loaded!==account+':'+id)throw Error('Carregue os campos desta conta e contato antes de salvar.')
+      if(defs.some(item=>!validFieldValue(values[item.key]||'',item.type)))throw Error('Confira o tipo dos valores informados.')
+      await change(next=>{
+        const target=next.orgs.find(item=>item.id===organization.id), list=target.contacts||[]
+        if(list.length>=250&&!list.some(item=>item.account===account&&item.id===id))throw Error('Limite de 250 contatos por organização.')
+        target.contacts=list.filter(item=>!(item.account===account&&item.id===id))
+        if(Object.keys(values).length)target.contacts.push({account,id,values})
+      },'Dados do contato salvos.')
+      dialog.close()
+    })
+  form.querySelector('[data-load-contact]').onclick=()=>{
+    const id=form.elements.contact.value
+    if(!/^\d{5,30}$/.test(id)){form.elements.contact.reportValidity();return}
+    const account=form.elements.account.value, values=contactValues(organization,account,id)
+    form.dataset.loaded=account+':'+id
+    form.querySelector('[data-contact-fields]').innerHTML=defs.map(item=>field(esc(item.label),fieldInput(item,item.key,values[item.key]))).join('')
+  }
+}
+function messagePicker(){
+  return '<div class="variable-picker">'+field('Variáveis na mensagem',select('variableChoice',{'':'Escolha uma variável',...templateFields()}))+
+    '<button type="button" class="btn" data-insert-variable>{} Inserir</button></div>'+
+    '<small>Posicione o cursor e escolha um campo. Use Prévia para conferir os valores.</small>'
+}
+function previewEvent(inputs){
+  const event=Object.fromEntries(inputs)
+  return {...event,accountLabel:byAccount(event.account)}
+}
+function runPreview(flow,event,overrides={}){
+  const organization=brand()
+  return evaluate(flow,resolveFlow(flow,event,organizationFields(),{...contactValues(organization,event.account,event.contactId),...overrides}))
+}
+
 function flowsPage(){
   const on=brand().autoEnabled===true
   const rules=scoped('flows')
   const tabs='<div class="channel-tabs" aria-label="Área de automações">'+
-    [['rules','Automações'],['history','Histórico']].map(([id,name])=>'<button type="button" data-action="flow-tab" data-id="'+id+
+    [['rules','Automações'],['variables','Variáveis'],['history','Histórico']].map(([id,name])=>'<button type="button" data-action="flow-tab" data-id="'+id+
       '" aria-pressed="'+(flowTab===id)+'">'+name+'</button>').join('')+'</div>'
+  if(flowTab==='variables')return tabs+variablePage()
   if(flowTab==='history')return tabs+'<section class="panel">'+head('Histórico de execuções','Resultados dos testes e envios do Instagram.',privateMode?button('Atualizar','logs'):'')+history()+'</section>'
   return tabs+'<section class="panel automatic-card"><div><h2>Envio automático '+pill(on?'Ligado':'Desligado',on?'good':'wait')+'</h2>'+
     '<p>Quando ligado, eventos do Instagram executam as automações ligadas nas contas autorizadas desta organização.</p></div>'+
@@ -172,12 +261,12 @@ function previewAll(){
     field('Palavra ou comentário',textarea('text','','required maxlength="850"'))+
     field('ID do post · opcional',input('post','','inputmode="numeric" maxlength="30"'))+
     '<div class="trace" data-result aria-live="polite"></div>','Ver resultado',(fields,form)=>{
-      const event={...Object.fromEntries(fields),name:'Marina'}
+      const event={...previewEvent(fields),name:'Marina',username:'marina.demo'}
       const candidates=scoped('flows').filter(flow=>isActive(flow)&&flow.account===event.account&&flow.trigger===event.trigger)
         .sort((a,b)=>Number(Boolean(b.post))-Number(Boolean(a.post)) || a.id.localeCompare(b.id))
-      const chosen=candidates.find(flow=>evaluate(flow,event).state==='matched')
+      const chosen=candidates.find(flow=>runPreview(flow,event).state==='matched')
       form.querySelector('[data-result]').innerHTML=candidates.map(flow=>{
-        const result=evaluate(flow,event)
+        const result=runPreview(flow,event)
         const detail=flow===chosen?(result.action==='reply'?result.message:'Encaminhar ao atendimento.'):
           result.state==='matched'?'Outra automação tem prioridade neste evento.':result.reason
         return '<p><strong>'+esc(flow.name)+'</strong>'+esc(detail)+'</p>'
@@ -236,10 +325,12 @@ function flowCanvas(){
     filter:'<div class="form-pair">'+field('Palavra-chave',input('keyword',flow.keyword,'maxlength="80"'))+
       field('Comparação',select('match',{exact:'Texto exato',contains:'Contém a palavra ou frase'},flow.match))+'</div>'+
       (flow.trigger==='comment'?field('ID do post · opcional',input('post',flow.post,'inputmode="numeric" maxlength="30"')):'')+
-      '<small>Quando o filtro não encontra a palavra-chave, o fluxo encerra sem enviar.</small>',
+      field('Campo extra · opcional',select('fieldFilter',{'':'Sem campo extra',...customLabels()},flow.fieldFilter||''))+
+      (fieldDefinition(flow.fieldFilter)?field('Valor do campo deve ser igual a',fieldInput(fieldDefinition(flow.fieldFilter),'fieldEquals',flow.fieldEquals)):'')+
+      '<small>Para seguir, a palavra-chave e o campo extra precisam corresponder.</small>',
     message:field('Ação',select('action',actionNames,flow.action))+
       (flow.action==='reply'?field('Resposta do Direct',textarea('message',flow.message,'maxlength="900" placeholder="Olá, {{nome}}!…"'))+
-      '<small>Use {{nome}} para incluir o nome recebido no evento.</small>':
+      messagePicker():
       '<small>A solicitação fica registrada no histórico para atendimento pela caixa de entrada do Instagram.</small>'),
     channel:field('Conta do Instagram',select('account',routes(),flow.account))+
       '<small>O fluxo só aceita eventos da conta selecionada.</small>'
@@ -264,19 +355,33 @@ function bindCanvas(){
   $('#flow-name').oninput=event=>{editor.flow.name=event.target.value}
   const form=$('#canvas-settings')
   form.onsubmit=event=>event.preventDefault()
+  const insert=form.querySelector('[data-insert-variable]')
+  if(insert)insert.onclick=()=>{
+    const selected=form.elements.variableChoice.value
+    if(!selected)return
+    const message=form.elements.message
+    const token='{{'+selected+'}}'
+    const start=message.selectionStart,end=message.selectionEnd
+    if(message.value.length-(end-start)+token.length>900){toast('O texto ultrapassa o limite do editor.');return}
+    message.setRangeText(token,start,end,'end')
+    editor.flow.message=message.value
+    $('[data-node-summary="message"]').textContent=summary(editor.flow,'message')
+    message.focus()
+  }
   form.oninput=event=>{
     const target=event.target
-    if(!target.name)return
+    if(!target.name||target.name==='variableChoice')return
     editor.flow[target.name]=target.value
     if(target.name==='trigger'&&target.value!=='comment')editor.flow.post=''
-    if(['trigger','action','account'].includes(target.name)){render();return}
+    if(target.name==='fieldFilter')editor.flow.fieldEquals=''
+    if(['trigger','action','account','fieldFilter'].includes(target.name)){render();return}
     for(const key of flowKeys)$('[data-node-summary="'+key+'"]').textContent=summary(editor.flow,key)
   }
 }
 
 async function saveCanvas(){
   const {flow,original}=editor
-  const error=validateFlow(flow)
+  const error=validateFlow(flow,organizationFields())
   if(error)throw Error(error)
   const candidate={...flow,name:flow.name.trim(),id:original||ident(),status:flow.status==='live'?'paused':flow.status}
   await change(next=>{
@@ -290,22 +395,33 @@ function testFlow(flow,record=false){
   const fields=field('Conta do evento',select('account',routes(),flow.account))+
     field('Evento de exemplo',select('trigger',triggerNames,flow.trigger))+
     field('ID do post',input('post',flow.post,'maxlength="30"'))+
-    field('Nome de exemplo',input('name','Marina','maxlength="70"'))+
+    '<div class="form-pair">'+field('Nome de exemplo',input('name','Marina Santos','maxlength="70"'))+
+    field('Usuário de exemplo',input('username','marina.demo','maxlength="35"'))+'</div>'+
+    field('ID do contato de exemplo',input('contactId','12345678','maxlength="30" inputmode="numeric"'))+
+    organizationFields().filter(item=>messageKeys(flow.message).includes(item.key)||flow.fieldFilter===item.key)
+      .map(item=>field(esc(item.label)+' · valor de teste',fieldInput(item,item.key))).join('')+
     field('Texto recebido',textarea('text',flow.keyword,'required maxlength="850"'))+'<div class="trace" data-result aria-live="polite"></div>'
   modal((record?'Testar envio · ':'Prévia · ')+(flow.name||'Nova automação'),fields,record?'Executar teste':'Ver resultado',async(inputs,form)=>{
-    const result=evaluate(flow,Object.fromEntries(inputs))
+    const overrides=Object.fromEntries(organizationFields().flatMap(item=>{
+      const value=String(inputs.get(item.key)||'').trim()
+      if(value&&!validFieldValue(value,item.type))throw Error('Confira o valor de '+item.label+'.')
+      return value?[[item.key,value]]:[]
+    }))
+    const result=runPreview(flow,previewEvent(inputs),overrides)
     const labels=['Gatilho e conta','Condição','Ação','Resultado']
     const renderResult=(label,text)=>'<p><strong>'+label+'</strong>'+esc(text)+'</p>'
-    const steps=result.state==='matched'?[renderResult(labels[0],'Evento reconhecido em '+byAccount(flow.account)),renderResult(labels[1],'Palavra-chave aceita.'),
+    const steps=result.state==='matched'?[renderResult(labels[0],'Evento reconhecido em '+byAccount(flow.account)),renderResult(labels[1],'Condições atendidas.'),
       renderResult(labels[2],toLabel(result.action,actionNames)),renderResult(labels[3],result.action==='reply'?result.message:'O atendimento receberia uma entrada no histórico.')]:
       [renderResult(labels[result.step],result.reason)]
-    form.querySelector('[data-result]').innerHTML=steps.join('')
+    const variables=messageKeys(flow.message).filter(key=>Object.hasOwn(result.values||{},key))
+      .map(key=>'<li><code>{{'+esc(key)+'}}</code><span>'+esc(result.values[key]||'Em branco')+'</span></li>').join('')
+    form.querySelector('[data-result]').innerHTML=steps.join('')+(variables?'<ul class="resolved-values">'+variables+'</ul>':'')
     if(record)await change(next=>{next.logs.unshift({org:brand().id,title:flow.name,detail:result.reason,state:result.state,at:Date.now()})})
   })
 }
 
 async function setFlowState(flow,next){
-  const validation=validateFlow(flow)
+  const validation=validateFlow(flow,organizationFields())
   if(validation&&next!=='paused')throw Error(validation)
   await change(draft=>{draft.flows.find(x=>x.id===flow.id).status=next},next==='live'?'Fluxo ativo no Instagram.':next==='paused'?'Fluxo pausado.':'Fluxo ativo em teste.')
 }
@@ -633,11 +749,12 @@ document.addEventListener('click',async event=>{
   const actions={
     close:()=>dialog.close(),flow:()=>editFlow(flow),test:()=>testFlow(flow),
     'execute-test':()=>testFlow(flow,true),'auto-toggle':toggleAutomatic,'library-flow-toggle':()=>toggleRule(flow),
+    'new-variable':()=>editVariable(),'edit-variable':()=>editVariable(fieldDefinition(id)),'edit-contact':editContact,
     'flow-preview-all':previewAll,'flow-tab':()=>{flowTab=id;render()},
     'canvas-select':()=>{editor.selected=id;render()},
     'canvas-exit':()=>{editor=null;render()},
     'canvas-save':saveCanvas,'canvas-preview':()=>{
-      const reason=validateFlow(editor.flow)
+      const reason=validateFlow(editor.flow,organizationFields())
       if(reason)throw Error(reason)
       testFlow(editor.flow)
     },

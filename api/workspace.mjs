@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { selectFlow, validateFlow } from '../dist/workflow.mjs'
+import { selectFlow, validateFlow, messageKeys, fieldTypes, validFieldKey, validFieldValue } from '../dist/workflow.mjs'
 
 export const config = { maxDuration: 180 }
 const headers = {'Cache-Control':'no-store'}
@@ -49,10 +49,22 @@ function validWorkspace(data,live) {
   const arrays=['orgs','accounts','flows','posts','logs']
   if (!data || !arrays.every(key=>Array.isArray(data[key])) || JSON.stringify(data).length>3600000) return false
   if (data.orgs.length>30 || data.accounts.length>150 || data.flows.length>500 || data.posts.length>300 || data.logs.length>300) return false
+  if(!data.orgs.every(org=>{
+    if(!org||typeof org.id!=='string')return false
+    const fields=org.fields??[], contacts=org.contacts??[]
+    if(!Array.isArray(fields)||fields.length>40||!Array.isArray(contacts)||contacts.length>250) return false
+    if(!fields.every(field=>field&&validFieldKey(field.key)&&typeof field.label==='string'&&field.label.length<=60&&
+      Object.hasOwn(fieldTypes,field.type)&&validFieldValue(field.fallback,field.type)))return false
+    const types=new Map(fields.map(field=>[field.key,field.type]))
+    return types.size===fields.length&&contacts.every(contact=>contact&&numeric(contact.id)&&
+      data.accounts.some(account=>account?.id===contact.account&&account.org===org.id)&&
+      contact.values&&typeof contact.values==='object'&&!Array.isArray(contact.values)&&
+      Object.entries(contact.values).every(([key,value])=>types.has(key)&&validFieldValue(value,types.get(key))))
+  }))return false
   return data.flows.every(flow=>{
     if (!flow||typeof flow.id!=='string'||typeof flow.name!=='string'||typeof flow.keyword!=='string'||typeof flow.message!=='string') return false
     if (flow.status!=='live') return true
-    return !validateFlow(flow) && live[flow.account]?.org===flow.org && data.accounts.some(a=>a?.org===flow.org&&a.id===flow.account)
+    return !validateFlow(flow,data.orgs.find(org=>org.id===flow.org)?.fields || []) && live[flow.account]?.org===flow.org && data.accounts.some(a=>a?.org===flow.org&&a.id===flow.account)
   })
 }
 
@@ -114,15 +126,28 @@ function* events(payload) {
       const {field,value}=change||{}
       if (field!=='comments'||!numeric(value?.id)||!numeric(value.media?.id)||!numeric(value.from?.id)||
           value.parent_id||[entry.id,value.self_ig_scoped_id].includes(value.from.id)) continue
-      yield {id:'comment-'+value.id,account:entry.id,trigger:'comment',post:value.media.id,text:value.text,name:value.from.username,recipient:{comment_id:value.id}}
+      yield {id:'comment-'+value.id,account:entry.id,trigger:'comment',post:value.media.id,text:value.text,username:value.from.username,contactId:value.from.id,recipient:{comment_id:value.id}}
     }
     for (const event of Array.isArray(entry.messaging)?entry.messaging:[]) {
       if(event?.message?.is_echo||event?.message?.is_deleted||typeof event?.message?.text!=='string'||
         !numeric(event.sender?.id)||event.sender.id===entry.id||event.recipient?.id!==entry.id||
         typeof event.message.mid!=='string'||event.message.mid.length>180||Date.now()-Number(event.timestamp)>24*3600000||!Number.isFinite(Number(event.timestamp))) continue
-      yield {id:'dm-'+event.message.mid,account:entry.id,trigger:'dm',text:event.message.text,recipient:{id:event.sender.id}}
+      yield {id:'dm-'+event.message.mid,account:entry.id,trigger:'dm',text:event.message.text,contactId:event.sender.id,recipient:{id:event.sender.id}}
     }
   }
+}
+
+const profileFields=new Set(['nome','nome_completo','primeiro_nome','sobrenome','usuario'])
+async function resolveInstagramProfile(event,account,upstream){
+  try{
+    const response=await upstream('https://graph.instagram.com/v27.0/'+event.contactId+'?fields=name,username',{
+      headers:{Authorization:'Bearer '+account.token},signal:AbortSignal.timeout(3500),redirect:'error'})
+    if(response.ok){
+      const profile=await response.json()
+      event.name=typeof profile.name==='string'?profile.name:''
+      event.username=typeof profile.username==='string'?profile.username:''
+    }
+  }catch { /* A ausência do perfil usa as alternativas das variáveis. */ }
 }
 
 async function receiveWebhook(request,env,db,upstream,credentials) {
@@ -136,8 +161,16 @@ async function receiveWebhook(request,env,db,upstream,credentials) {
   for (const event of incoming) {
     const workspace=await loadWorkspace(db)
     const organization=credentials[event.account].org
-    if (!workspace.data?.orgs?.some(item=>item.id===organization&&item.autoEnabled===true)) continue
-    const match=selectFlow((workspace.data?.flows||[]).filter(f=>f.org===organization),event)
+    const org=workspace.data?.orgs?.find(item=>item.id===organization&&item.autoEnabled===true)
+    if(!org)continue
+    const flows=(workspace.data?.flows||[]).filter(flow=>flow.org===organization&&flow.account===event.account&&flow.trigger===event.trigger&&flow.status==='live')
+    if(!flows.length)continue
+    event.accountLabel=workspace.data.accounts?.find(account=>account.id===event.account&&account.org===organization)?.label||''
+    if(event.trigger==='dm'&&flows.some(flow=>flow.action==='reply'&&messageKeys(flow.message).some(key=>profileFields.has(key)))) {
+      await resolveInstagramProfile(event,credentials[event.account],upstream)
+    }
+    const saved=org.contacts?.find(item=>item.account===event.account&&item.id===event.contactId)?.values||{}
+    const match=selectFlow(flows,event,org.fields||[],saved)
     if(!match) continue
     const reserved=await db('/rest/v1/studio_events?on_conflict=id',{
       ...postRequest({id:event.id,account:event.account,flow_name:match.flow.name,state:'processing'}),

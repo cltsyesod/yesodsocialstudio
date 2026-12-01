@@ -64,3 +64,9 @@ dialog{max-height:94dvh;width:min(650px,calc(100% - 24px));padding:0;border:0;bo
 @media(max-width:1150px){.editor-layout{grid-template-columns:1fr}.board-canvas{min-height:335px}.canvas-content{padding-top:73px;padding-bottom:70px}}
 @media(max-width:795px){.library-steps{grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr)}.library-arrow:nth-child(4){display:none}.automatic-card{align-items:flex-start;flex-direction:column}.library-flow{padding:14px}}
 @media(max-width:680px){.identity .brain{width:34px;height:34px}.wordmark{width:94px}.editor-name input{width:min(60vw,280px)}}
+
+.identity .brain img{height:auto;max-width:none}
+.variable-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:7px}
+.resolved-values{list-style:none;padding:8px 10px;margin:0;background:#f4f7fb;border-radius:8px;display:grid;gap:5px}
+.resolved-values li{display:flex;gap:12px;justify-content:space-between;align-items:start;font-size:13px;overflow-wrap:anywhere}
+code{font-size:12px;color:#4c288e;overflow-wrap:anywhere}
