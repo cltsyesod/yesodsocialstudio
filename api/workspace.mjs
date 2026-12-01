@@ -135,7 +135,9 @@ async function receiveWebhook(request,env,db,upstream,credentials) {
   const incoming=[...events(payload)].filter(event=>credentials[event.account])
   for (const event of incoming) {
     const workspace=await loadWorkspace(db)
-    const match=selectFlow((workspace.data?.flows||[]).filter(f=>f.org===credentials[event.account].org),event)
+    const organization=credentials[event.account].org
+    if (!workspace.data?.orgs?.some(item=>item.id===organization&&item.autoEnabled===true)) continue
+    const match=selectFlow((workspace.data?.flows||[]).filter(f=>f.org===organization),event)
     if(!match) continue
     const reserved=await db('/rest/v1/studio_events?on_conflict=id',{
       ...postRequest({id:event.id,account:event.account,flow_name:match.flow.name,state:'processing'}),

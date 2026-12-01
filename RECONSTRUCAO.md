@@ -1,6 +1,6 @@
 # Yesod Social Studio
 
-A branch `rebuild/studio-operacional` usa dois circuitos de trabalho. Em Automações, configure gatilho, condição e ação, execute o teste com um evento de exemplo e examine o histórico antes de ativar. Em Produção de conteúdo, abra um briefing, trabalhe o copy e a imagem, envie para revisão, peça ajustes ou aprove e baixe a peça.
+A branch `rebuild/studio-operacional` usa dois circuitos de trabalho. Em Automações, abra o construtor visual e configure gatilho, filtro, mensagem e canal. O filtro segue para Mensagem se passar e encerra se falhar. Confira a prévia ou registre um teste no histórico. O envio real exige tanto a regra ativa no Instagram quanto o interruptor geral da organização ligado. Em Produção de conteúdo, abra um briefing, trabalhe o copy e a imagem, envie para revisão, peça ajustes ou aprove e baixe a peça.
 
 A prévia sem variáveis usa armazenamento local, com exemplos fictícios e upload manual de imagem. Fluxos de teste executam o mesmo avaliador usado pelo webhook. A confirmação `Ativar no Instagram` aparece apenas para contas autorizadas no workspace privado.
 

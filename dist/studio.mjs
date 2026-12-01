@@ -22,6 +22,7 @@ const storage='yesod-studio-rebuild-v1'
 let data=structuredClone(original)
 try {const saved=JSON.parse(localStorage.getItem(storage));if(saved?.orgs?.length)data=saved} catch {}
 let orgId=data.orgs[0].id
+let editor=null, flowTab='rules'
 let privateMode=false, revision=null, available=false, liveAccounts=[], artReady=false, liveLogs=[], saving=false, toastTimer
 const page=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'inicio'
 const brand=()=>data.orgs.find(org=>org.id===orgId) || data.orgs[0]
@@ -114,8 +115,9 @@ function render(){
     if(item.hash==='#'+page())item.setAttribute('aria-current','page')
     else item.removeAttribute('aria-current')
   })
-  main.innerHTML={inicio:overview,fluxos:flowsPage,conteudo:contentPage,marca:brandPage,conexoes:connections}[page()]()
+  main.innerHTML={inicio:overview,fluxos:()=>editor?flowCanvas():flowsPage(),conteudo:contentPage,marca:brandPage,conexoes:connections}[page()]()
   if(page()==='marca')$('#brand-form').onsubmit=saveBrand
+  if(page()==='fluxos'&&editor)bindCanvas()
 }
 
 function overview(){
@@ -128,15 +130,87 @@ function overview(){
     '<div class="notice">'+(privateMode?'Use o histórico de execuções para conferir o retorno da Meta.':'Teste as regras com eventos de exemplo. Envio real fica disponível na área privada após vincular a Meta.')+'</div></section></div>'
 }
 
+const flowGlyph={trigger:'ϟ',filter:'◇',message:'▤',channel:'➤'}
+const flowName={trigger:'Gatilho',filter:'Filtro',message:'Mensagem',channel:'Canal'}
+const flowKeys=Object.keys(flowName)
+const isActive=flow=>['test','live'].includes(flow.status)
+const toggle=(label,action,on,id='')=>'<button type="button" class="switch" role="switch" aria-label="'+esc(label)+
+  '" aria-checked="'+on+'" data-action="'+action+'" data-id="'+esc(id)+'"><span></span></button>'
+function summary(flow,key){
+  if(key==='trigger')return triggerNames[flow.trigger]||'Selecione um evento'
+  if(key==='filter')return flow.keyword?((flow.match==='contains'?'Contém ':'Texto exato ')+'“'+flow.keyword+'”'+(flow.post?' · post '+flow.post:'')):'Defina a palavra-chave'
+  if(key==='message')return flow.action==='handoff'?'Registrar atendimento':flow.message||'Escreva a mensagem'
+  return flow.account?(flow.action==='handoff'?'Atendimento · ':'Instagram Direct · ')+byAccount(flow.account):'Selecione uma conta'
+}
+const nodeLabel=(key,index)=>'<strong>'+flowGlyph[key]+' '+(index+1)+' · '+flowName[key]+'</strong>'
+
 function flowsPage(){
-  return lead('Automações','Monte, teste e ative fluxos para comentários e mensagens no Direct.',button('+ Novo fluxo','flow','','primary'))+
-    '<div class="columns"><section>'+ (scoped('flows').map(flow=>'<article class="panel flow"><div class="flow-title"><div><h3>'+esc(flow.name)+'</h3><small>'+esc(byAccount(flow.account))+'</small></div>'+status(flow.status,flowStatus)+'</div>'+
-    '<div class="steps">'+[['Gatilho',toLabel(flow.trigger,triggerNames)],['Condição',flow.keyword+(flow.post?' · post definido':'')],['Ação',toLabel(flow.action,actionNames)],['Destino',byAccount(flow.account)]].map(([k,v])=>'<div class="step"><strong>'+k+'</strong>'+esc(v)+'</div>').join('')+'</div>'+
-    '<div class="actions">'+button('Editar fluxo','flow',flow.id)+button('Testar','test',flow.id)+
-    (flow.status==='live'||flow.status==='test'?button('Pausar','flow-state',flow.id):button('Ativar em teste','flow-state',flow.id))+
-    (canLive(flow.account)&&flow.status!=='live'?button('Ativar no Instagram','go-live',flow.id,'primary'):'')+'</div></article>').join('')||'<div class="panel">'+empty('Crie um fluxo para a primeira conta desta organização.')+'</div>')+
-    '</section><section class="panel">'+head('Execuções','Testes locais e retornos da Meta.',privateMode?button('Atualizar','logs'):'')+
-    history()+'</section></div>'
+  const on=brand().autoEnabled===true
+  const rules=scoped('flows')
+  const tabs='<div class="channel-tabs" aria-label="Área de automações">'+
+    [['rules','Automações'],['history','Histórico']].map(([id,name])=>'<button type="button" data-action="flow-tab" data-id="'+id+
+      '" aria-pressed="'+(flowTab===id)+'">'+name+'</button>').join('')+'</div>'
+  if(flowTab==='history')return tabs+'<section class="panel">'+head('Histórico de execuções','Resultados dos testes e envios do Instagram.',privateMode?button('Atualizar','logs'):'')+history()+'</section>'
+  return tabs+'<section class="panel automatic-card"><div><h2>Envio automático '+pill(on?'Ligado':'Desligado',on?'good':'wait')+'</h2>'+
+    '<p>Quando ligado, eventos do Instagram executam as automações ligadas nas contas autorizadas desta organização.</p></div>'+
+    '<div class="actions">'+toggle('Envio automático da organização','auto-toggle',on)+button('◉  Prévia geral','flow-preview-all')+'</div></section>'+
+    '<div class="section-head flow-heading"><h1>Automações</h1>'+button('+ Nova automação','flow','','primary')+'</div>'+
+    (rules.map(flow=>'<article class="panel flow library-flow"><div class="flow-title"><div class="flow-title-label">'+
+      toggle(flow.name,'library-flow-toggle',isActive(flow),flow.id)+'<h3>'+esc(flow.name)+'</h3>'+
+      pill(flow.status==='test'?'Ligada em teste':isActive(flow)?'Ligada':'Desligada',isActive(flow)?'good':'wait')+'</div>'+
+      '<div class="actions">'+button('◉  Prévia','test',flow.id)+button('▷  Testar envio','execute-test',flow.id)+
+      button('✎  Editar','flow',flow.id)+
+      '<button type="button" class="btn warn" aria-label="Excluir '+esc(flow.name)+'" data-action="delete-flow" data-id="'+esc(flow.id)+'">⌫</button></div></div>'+
+      '<div class="library-steps">'+flowKeys.map((key,index)=>'<div class="library-node node-'+key+'">'+nodeLabel(key,index)+'<span>'+esc(summary(flow,key))+'</span></div>'+
+        (index<3?'<span class="library-arrow" aria-hidden="true">→</span>':'')).join('')+'</div></article>').join('')||
+      '<div class="panel">'+empty('Nenhuma automação cadastrada.')+'</div>')
+}
+
+function previewAll(){
+  if(!scoped('accounts').length)return addAccount()
+  modal('Prévia geral',field('Conta do evento',select('account',routes()))+field('Gatilho',select('trigger',triggerNames))+
+    field('Palavra ou comentário',textarea('text','','required maxlength="850"'))+
+    field('ID do post · opcional',input('post','','inputmode="numeric" maxlength="30"'))+
+    '<div class="trace" data-result aria-live="polite"></div>','Ver resultado',(fields,form)=>{
+      const event={...Object.fromEntries(fields),name:'Marina'}
+      const candidates=scoped('flows').filter(flow=>isActive(flow)&&flow.account===event.account&&flow.trigger===event.trigger)
+        .sort((a,b)=>Number(Boolean(b.post))-Number(Boolean(a.post)) || a.id.localeCompare(b.id))
+      const chosen=candidates.find(flow=>evaluate(flow,event).state==='matched')
+      form.querySelector('[data-result]').innerHTML=candidates.map(flow=>{
+        const result=evaluate(flow,event)
+        const detail=flow===chosen?(result.action==='reply'?result.message:'Encaminhar ao atendimento.'):
+          result.state==='matched'?'Outra automação tem prioridade neste evento.':result.reason
+        return '<p><strong>'+esc(flow.name)+'</strong>'+esc(detail)+'</p>'
+      }).join('')||empty('Nenhuma automação ligada para essa conta e evento.')
+    })
+}
+
+async function toggleAutomatic(){
+  const current=brand()
+  const enable=!(current.autoEnabled===true)
+  const update=()=>{
+    return change(next=>{next.orgs.find(item=>item.id===current.id).autoEnabled=enable},enable?'Envio automático ligado.':'Envio automático pausado.')
+  }
+  if(enable&&privateMode&&scoped('flows').some(flow=>flow.status==='live')){
+    modal('Ligar envio automático','<p>As automações já ligadas em contas reais poderão responder aos novos eventos do Instagram.</p>','Confirmar',async()=>{
+      await update(); dialog.close()
+    })
+    return
+  }
+  await update()
+}
+
+function toggleRule(flow){
+  if(isActive(flow))return setFlowState(flow,'paused')
+  if(canLive(flow.account)){
+    modal('Ligar automação','<p>Escolha se a regra deve responder no Instagram ou ficar disponível só para testes.</p>'+
+      field('Modo de ativação',select('mode',{test:'Teste local',live:'Instagram real'})),'Ligar',async fields=>{
+        await setFlowState(flow,fields.get('mode'))
+        dialog.close()
+      })
+    return
+  }
+  return setFlowState(flow,'test')
 }
 
 function history(){
@@ -150,37 +224,75 @@ function history(){
 
 function editFlow(existing){
   if(!scoped('accounts').length){addAccount();return}
-  const flow=existing||{name:'',account:scoped('accounts')[0].id,trigger:'comment',post:'',keyword:'',match:'exact',action:'reply',message:''}
-  const step=(name,body)=>'<section class="trace"><p><strong>'+name+'</strong>'+body+'</p></section>'
-  modal(existing?'Editar fluxo':'Novo fluxo',
-    field('Nome do fluxo',input('name',flow.name,'required maxlength="100"'))+
-    step('1. Gatilho','O evento que inicia a regra.')+
-    '<div class="form-pair">'+field('Conta',select('account',routes(),flow.account))+field('Evento',select('trigger',triggerNames,flow.trigger))+'</div>'+
-    step('2. Condição','Defina qual mensagem ou comentário a regra reconhece.')+
-    '<div class="form-pair">'+field('Palavra-chave',input('keyword',flow.keyword,'required maxlength="80"'))+
-    field('Comparação',select('match',{exact:'Texto exato',contains:'Contém a palavra ou frase'},flow.match))+'</div>'+
-    field('ID do post · opcional para comentários',input('post',flow.post,'inputmode="numeric" maxlength="30"'))+
-    step('3. Ação','A resposta pode usar {{nome}}. Encaminhar registra a solicitação no histórico.')+
-    field('Próximo passo',select('action',actionNames,flow.action))+field('Mensagem do Direct',textarea('message',flow.message,'maxlength="900"')),
-    'Salvar fluxo',async fields=>{
-      const candidate={...Object.fromEntries(fields),id:existing?.id||ident(),org:brand().id,status:existing?.status==='live'?'paused':existing?.status||'draft'}
-      if(candidate.trigger!=='comment')candidate.post=''
-      const reason=validateFlow(candidate)
-      if(reason)throw Error(reason)
-      await change(next=>{
-        next.flows=existing?next.flows.map(x=>x.id===existing.id?candidate:x):[candidate,...next.flows]
-      },existing?.status==='live'?'Fluxo editado e pausado para novo teste.':'Fluxo salvo.')
-      dialog.close()
-    })
+  editor={selected:'trigger',original:existing?.id||null,flow:structuredClone(existing||{name:'',account:scoped('accounts')[0].id,
+    trigger:'comment',post:'',keyword:'',match:'exact',action:'reply',message:'',status:'draft',org:brand().id})}
+  render()
 }
 
-function testFlow(flow){
+function flowCanvas(){
+  const {flow,selected}=editor
+  const configs={
+    trigger:field('Quando começa',select('trigger',triggerNames,flow.trigger)),
+    filter:'<div class="form-pair">'+field('Palavra-chave',input('keyword',flow.keyword,'maxlength="80"'))+
+      field('Comparação',select('match',{exact:'Texto exato',contains:'Contém a palavra ou frase'},flow.match))+'</div>'+
+      (flow.trigger==='comment'?field('ID do post · opcional',input('post',flow.post,'inputmode="numeric" maxlength="30"')):'')+
+      '<small>Quando o filtro não encontra a palavra-chave, o fluxo encerra sem enviar.</small>',
+    message:field('Ação',select('action',actionNames,flow.action))+
+      (flow.action==='reply'?field('Resposta do Direct',textarea('message',flow.message,'maxlength="900" placeholder="Olá, {{nome}}!…"'))+
+      '<small>Use {{nome}} para incluir o nome recebido no evento.</small>':
+      '<small>A solicitação fica registrada no histórico para atendimento pela caixa de entrada do Instagram.</small>'),
+    channel:field('Conta do Instagram',select('account',routes(),flow.account))+
+      '<small>O fluxo só aceita eventos da conta selecionada.</small>'
+  }
+  const card=(key,index)=>'<button type="button" class="canvas-node node-'+key+'" aria-pressed="'+(selected===key)+
+    '" data-action="canvas-select" data-id="'+key+'"><span class="node-port port-in"></span>'+nodeLabel(key,index)+
+    '<span data-node-summary="'+key+'">'+esc(summary(flow,key))+'</span><span class="node-port port-out"></span></button>'
+  return '<div class="editor-toolbar"><div class="editor-name">'+button('← Automações','canvas-exit')+
+    field('Nome da automação',input('name',flow.name,'id="flow-name" maxlength="100" placeholder="Nome da automação"'))+
+    '</div><div class="actions">'+button('Prévia','canvas-preview')+button('Salvar automação','canvas-save','','primary')+'</div></div>'+
+    '<div class="editor-layout"><section class="board-canvas" aria-label="Fluxo da automação">'+
+    '<div class="canvas-content"><div class="canvas-path">'+
+    card('trigger',0)+'<div class="canvas-link" aria-hidden="true">→</div>'+
+    '<div class="canvas-branch">'+card('filter',1)+'<div class="down-path"><span>Não</span></div>'+
+    '<div class="stop-node">Encerrar</div></div><div class="canvas-link has-label"><small>Sim</small><span aria-hidden="true">→</span></div>'+
+    card('message',2)+'<div class="canvas-link" aria-hidden="true">→</div>'+card('channel',3)+'</div></div></section>'+
+    '<aside class="panel inspector">'+head(flowName[selected],'Configuração deste bloco.')+
+    '<form id="canvas-settings" class="forms">'+configs[selected]+'</form></aside></div>'
+}
+
+function bindCanvas(){
+  $('#flow-name').oninput=event=>{editor.flow.name=event.target.value}
+  const form=$('#canvas-settings')
+  form.onsubmit=event=>event.preventDefault()
+  form.oninput=event=>{
+    const target=event.target
+    if(!target.name)return
+    editor.flow[target.name]=target.value
+    if(target.name==='trigger'&&target.value!=='comment')editor.flow.post=''
+    if(['trigger','action','account'].includes(target.name)){render();return}
+    for(const key of flowKeys)$('[data-node-summary="'+key+'"]').textContent=summary(editor.flow,key)
+  }
+}
+
+async function saveCanvas(){
+  const {flow,original}=editor
+  const error=validateFlow(flow)
+  if(error)throw Error(error)
+  const candidate={...flow,name:flow.name.trim(),id:original||ident(),status:flow.status==='live'?'paused':flow.status}
+  await change(next=>{
+    next.flows=original?next.flows.map(item=>item.id===original?candidate:item):[candidate,...next.flows]
+  },flow.status==='live'?'Automação editada e pausada para novo teste.':'Automação salva.')
+  editor=null
+  render()
+}
+
+function testFlow(flow,record=false){
   const fields=field('Conta do evento',select('account',routes(),flow.account))+
     field('Evento de exemplo',select('trigger',triggerNames,flow.trigger))+
     field('ID do post',input('post',flow.post,'maxlength="30"'))+
     field('Nome de exemplo',input('name','Marina','maxlength="70"'))+
     field('Texto recebido',textarea('text',flow.keyword,'required maxlength="850"'))+'<div class="trace" data-result aria-live="polite"></div>'
-  modal('Testar · '+flow.name,fields,'Executar teste',async(inputs,form)=>{
+  modal((record?'Testar envio · ':'Prévia · ')+(flow.name||'Nova automação'),fields,record?'Executar teste':'Ver resultado',async(inputs,form)=>{
     const result=evaluate(flow,Object.fromEntries(inputs))
     const labels=['Gatilho e conta','Condição','Ação','Resultado']
     const renderResult=(label,text)=>'<p><strong>'+label+'</strong>'+esc(text)+'</p>'
@@ -188,7 +300,7 @@ function testFlow(flow){
       renderResult(labels[2],toLabel(result.action,actionNames)),renderResult(labels[3],result.action==='reply'?result.message:'O atendimento receberia uma entrada no histórico.')]:
       [renderResult(labels[result.step],result.reason)]
     form.querySelector('[data-result]').innerHTML=steps.join('')
-    await change(next=>{next.logs.unshift({org:brand().id,title:flow.name,detail:result.reason,state:result.state,at:Date.now()})})
+    if(record)await change(next=>{next.logs.unshift({org:brand().id,title:flow.name,detail:result.reason,state:result.state,at:Date.now()})})
   })
 }
 
@@ -510,8 +622,8 @@ async function initialize(){
   render()
 }
 
-$('#workspace').onchange=event=>{orgId=event.target.value;render()}
-window.addEventListener('hashchange',render)
+$('#workspace').onchange=event=>{editor=null;orgId=event.target.value;render()}
+window.addEventListener('hashchange',()=>{if(page()!=='fluxos')editor=null;render()})
 document.addEventListener('click',async event=>{
   const btn=event.target.closest('[data-action]')
   if(!btn)return
@@ -520,10 +632,18 @@ document.addEventListener('click',async event=>{
   const post=scoped('posts').find(item=>item.id===id)
   const actions={
     close:()=>dialog.close(),flow:()=>editFlow(flow),test:()=>testFlow(flow),
-    'flow-state':()=>setFlowState(flow,['live','test'].includes(flow.status)?'paused':'test'),
-    'go-live':()=>modal('Ativar no Instagram','<p>O Instagram pode enviar uma resposta real para '+esc(byAccount(flow.account))+'. Confirme a conta e as condições do fluxo antes de ativar.</p>','Confirmar ativação',async()=>{
-      if(!canLive(flow.account))throw Error('A conta está indisponível.')
-      await setFlowState(flow,'live');dialog.close()
+    'execute-test':()=>testFlow(flow,true),'auto-toggle':toggleAutomatic,'library-flow-toggle':()=>toggleRule(flow),
+    'flow-preview-all':previewAll,'flow-tab':()=>{flowTab=id;render()},
+    'canvas-select':()=>{editor.selected=id;render()},
+    'canvas-exit':()=>{editor=null;render()},
+    'canvas-save':saveCanvas,'canvas-preview':()=>{
+      const reason=validateFlow(editor.flow)
+      if(reason)throw Error(reason)
+      testFlow(editor.flow)
+    },
+    'delete-flow':()=>modal('Excluir automação','<p>Excluir '+esc(flow.name)+' desta organização?</p>','Excluir',async()=>{
+      await change(next=>{next.flows=next.flows.filter(item=>item.id!==flow.id)},'Automação excluída.')
+      dialog.close()
     }),
     logs:async()=>{liveLogs=(await(await api('events')).json()).events;render()},
     brief:newBrief,post:()=>editPost(id),'copy-brief':()=>showBrief(post),
