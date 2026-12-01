@@ -1,0 +1,307 @@
+'use strict'
+
+const BrandStudio = (() => {
+  const editorialKeys = ['audience','objective','pillars','tone','guidelines','hooks','avoid','cta','reference']
+  const editorialPreset = {
+    audience:'Donos de empresas e gestores de atendimento, vendas e operação.',
+    objective:'Mostrar o que muda na rotina quando a empresa melhora um processo. Gerar conversas comerciais quando o tema pedir.',
+    pillars:'Sites e landing pages\nCRM e processos comerciais\nWhatsApp e atendimento\nAutomações e integrações\nAssistentes de IA\nSistemas sob medida',
+    tone:'Direto, comercial, próximo e consultivo. Use português do Brasil.',
+    guidelines:'Abra com uma situação que o cliente reconheça. Mostre quem recebeu o pedido, onde o dado ficou ou quem precisa dar retorno. Explique o que muda na prática, com uma ideia por post. Faça a legenda avançar o raciocínio do título. Use parágrafos curtos e um único convite para agir.',
+    hooks:'O orçamento foi enviado. Quem ficou de retornar?\nPara pedir um orçamento, o cliente precisa adivinhar o caminho?\nO cliente preencheu o formulário. Sua equipe digitou tudo de novo.',
+    avoid:'Evite clichês como “transforme seu negócio” e “leve sua empresa ao próximo nível”. Use exemplos hipotéticos como exemplos e só cite ofertas, resultados ou métricas confirmados no briefing.',
+    cta:'Como sua equipe resolve essa etapa hoje?\nSe quiser organizar esse processo, conte para a Yesod como ele funciona hoje.',
+    reference:'Varie a abertura entre cena, afirmação e pergunta. Mostre o caminho do processo, por exemplo, formulário → CRM → pessoa responsável.'
+  }
+  const positionOptions = {
+    'top-left':'Superior esquerdo','top-right':'Superior direito',
+    'bottom-left':'Inferior esquerdo','bottom-right':'Inferior direito'
+  }
+  const ratioOptions = {'4:5':'Feed vertical (4:5)','1:1':'Feed quadrado (1:1)','9:16':'Stories (9:16)'}
+  const colorKeys = ['background','text','accent']
+  const visualDefaults = {
+    background:'#151333',text:'#ffffff',accent:'#ff8740',ratio:'4:5',alignment:'left',
+    titleSize:10,logoSize:15,iconSize:12,logoPosition:'bottom-left',
+    iconPosition:'top-right',logo:'',icon:'',support:'',referenceArt:'',
+    artNotes:'Fundo índigo quase preto, luz laranja cobre e um elemento de apoio ligado ao assunto. Mantenha o título como elemento principal.'
+  }
+  const yesodAssets = {logo:'assets/yesod-wordmark.webp',icon:'assets/yesod-brain.webp',referenceArt:'assets/yesod-referencia-editorial.webp'}
+  const browserNote = '<small>As configurações são salvas neste navegador, por organização.</small>'
+  const safeColor = (value,fallback) => /^#[a-f0-9]{6}$/i.test(value || '') ? value : fallback
+  const percent = (value,min,max,fallback) => Number.isFinite(Number(value)) && value !== '' ?
+    Math.min(max,Math.max(min,Number(value))) : fallback
+
+  function editorial(brand = org()) {
+    if (brand.editorial) return brand.editorial
+    if (brand.id === 'yesod') return editorialPreset
+    return Object.fromEntries(editorialKeys.map(key=>[key,brand[key] || '']))
+  }
+
+  function visual(brand = org()) {
+    return {...visualDefaults,...(brand.id === 'yesod' ? yesodAssets : {background:safeColor(brand.color,'#533c91')}),...brand.visual}
+  }
+
+  function settingsNav(selected) {
+    return '<nav class="studio-nav" aria-label="Estúdio de Conteúdo">'+
+      [['estudio','Fila de conteúdo'],['linha-editorial','Linha editorial'],['template-visual','Template visual']]
+        .map(([value,label])=>'<a href="#'+value+'" '+(selected===value?'aria-current="page"':'')+'>'+label+'</a>').join('')+'</nav>'
+  }
+
+  function renderEditorial() {
+    const profile = editorial()
+    return settingsNav('linha-editorial')+
+      section('Linha editorial','Como a '+e(org().name)+' fala, para quem escreve e quais serviços quer divulgar.')+
+      '<form class="panel settings-form" id="editorial-settings">'+
+        '<div class="form-grid">'+field('Público',area('audience',profile.audience,'maxlength="800"'))+
+        field('Objetivos editoriais',area('objective',profile.objective,'maxlength="800"'))+'</div>'+
+        field('Serviços e pilares · um por linha',area('pillars',profile.pillars,'maxlength="2400"'))+
+        field('Tom de voz',textInput('tone',profile.tone,'maxlength="300"'))+
+        field('Regras de escrita e estrutura',area('guidelines',profile.guidelines,'maxlength="4000"'))+
+        '<div class="form-grid">'+field('Ganchos de referência',area('hooks',profile.hooks,'maxlength="2400"'))+
+        field('Assuntos, termos e promessas a evitar',area('avoid',profile.avoid,'maxlength="2400"'))+'</div>'+
+        field('Chamadas para ação',area('cta',profile.cta,'maxlength="1000"'))+
+        field('Exemplos aprovados e observações',area('reference',profile.reference,'maxlength="4000"'))+
+        '<div class="settings-footer">'+browserNote+'<div class="actions">'+button('Copiar briefing','copy-editorial')+
+        '<button class="btn primary" type="submit">Salvar linha editorial</button></div></div></form>'
+  }
+
+  function options(values,current) {
+    return Object.entries(values).map(([value,label])=>option(value,label,current)).join('')
+  }
+
+  function colorField(key,label,value) {
+    return field(label,'<input type="color" name="'+key+'" value="'+safeColor(value,visualDefaults[key])+'">')
+  }
+
+  function sizeField(key,label,value,min,max) {
+    return field(label,textInput(key,value,'type="number" min="'+min+'" max="'+max+'" required'))
+  }
+
+  function assetSource(value) {
+    if (Object.values(yesodAssets).includes(value)) return value
+    return state.brandAssets?.[value] || ''
+  }
+
+  function assetField(key,label,current) {
+    const asset = current[key]
+    return '<div class="asset-field">'+field(label,'<input type="file" name="'+key+'" accept="image/png,image/jpeg,image/webp">')+
+      '<div class="asset-meta" data-asset-meta="'+key+'">'+
+      (assetSource(asset)?'<img src="'+e(assetSource(asset))+'" alt=""><small>Imagem carregada</small>':'<small>Nenhuma imagem</small>')+'</div>'+
+      '<button class="btn" type="button" data-clear-asset="'+key+'">Remover imagem</button></div>'
+  }
+
+  function renderVisual() {
+    const current = visual()
+    return settingsNav('template-visual')+
+      section('Template visual','Configure uma arte-base para os posts da '+e(org().name)+'.')+
+      '<div class="settings-layout"><form class="panel settings-form" id="visual-settings">'+
+        '<h3>Formato, cores e tipografia</h3><div class="form-grid">'+
+        field('Formato padrão',select('ratio',options(ratioOptions,current.ratio)))+
+        field('Alinhamento do título',select('alignment',options({left:'À esquerda',center:'Centralizado'},current.alignment)))+
+        sizeField('titleSize','Tamanho do título (% da largura)',current.titleSize,5,14)+'</div>'+
+        '<div class="color-fields">'+colorField('background','Fundo',current.background)+
+        colorField('text','Título',current.text)+colorField('accent','Destaque',current.accent)+'</div>'+
+        '<h3>Logo e ícone</h3><div class="form-grid">'+assetField('logo','Logo da marca',current)+
+        assetField('icon','Ícone da marca',current)+
+        field('Posição da logo',select('logoPosition',options(positionOptions,current.logoPosition)))+
+        field('Posição do ícone',select('iconPosition',options(positionOptions,current.iconPosition)))+
+        sizeField('logoSize','Largura da logo (%)',current.logoSize,6,25)+
+        sizeField('iconSize','Largura do ícone (%)',current.iconSize,6,25)+'</div>'+
+        '<h3>Referências e imagem de apoio</h3><div class="form-grid">'+assetField('referenceArt','Arte aprovada de referência',current)+
+        assetField('support','Imagem de apoio padrão',current)+'</div>'+
+        field('Direção visual para as próximas artes',area('artNotes',current.artNotes,'maxlength="2400"'))+
+        '<div class="settings-footer">'+browserNote+'<button class="btn primary" type="submit">Salvar template visual</button></div>'+
+      '</form><aside class="panel preview-panel"><h3>Prévia do template</h3>'+
+      '<div id="visual-settings-preview"></div><small>Use tamanhos e posições para ajustar os elementos da marca.</small></aside></div>'
+  }
+
+  function renderArt(post, template = post.visual || visual(), suppliedFiles = {}) {
+    const source = key => suppliedFiles[key] ?? assetSource(template[key])
+    const ratio = Object.hasOwn(ratioOptions,template.ratio) ? template.ratio.replace(':',' / ') : '4 / 5'
+    const logoSize = percent(template.logoSize,6,25,15)
+    const iconSize = percent(template.iconSize,6,25,12)
+    const font = percent(template.titleSize,5,14,10)
+    const position = (value,fallback) => Object.hasOwn(positionOptions,value) ? value : fallback
+    const mark = (key,where,width) => source(key) ?
+      '<span class="art-mark art-mark-'+key+' art-'+where+(template[key]===yesodAssets[key]?' art-yesod-'+key:'')+'" style="--mark:'+width+'%"><img src="'+e(source(key))+'" alt=""></span>' : ''
+    return '<div class="art-template" style="--ratio:'+ratio+';--background:'+safeColor(template.background,visualDefaults.background)+
+      ';--copy-color:'+safeColor(template.text,visualDefaults.text)+';--accent:'+safeColor(template.accent,visualDefaults.accent)+
+      ';--headline:'+font+'cqi;--art-align:'+(template.alignment==='center'?'center':'left')+'">'+
+      (source('support')?'<img class="art-support" src="'+e(source('support'))+'" alt="">':'')+
+      '<div class="art-copy"><small>'+e(post.theme)+'</small><strong>'+e(post.title)+'</strong></div>'+
+      mark('logo',position(template.logoPosition,'bottom-left'),logoSize)+
+      mark('icon',position(template.iconPosition,'top-right'),iconSize)+'</div>'
+  }
+
+  function dataForVisual(form,current) {
+    const data = new FormData(form)
+    const read = name => String(data.get(name) ?? '')
+    return {...current, background:safeColor(read('background'),visualDefaults.background),
+      text:safeColor(read('text'),visualDefaults.text),accent:safeColor(read('accent'),visualDefaults.accent),
+      ratio:read('ratio'),alignment:read('alignment'),titleSize:percent(read('titleSize'),5,14,10),
+      logoSize:percent(read('logoSize'),6,25,15),iconSize:percent(read('iconSize'),6,25,12),
+      logoPosition:read('logoPosition'),iconPosition:read('iconPosition'),artNotes:read('artNotes').trim()}
+  }
+
+  async function prepareImage(file,key) {
+    if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 12 * 1024 * 1024) {
+      throw Error('Escolha uma imagem PNG, JPG ou WebP de até 12 MB.')
+    }
+    const original = await createImageBitmap(file)
+    try {
+      const maximum = ['logo','icon'].includes(key) ? 520 : 900
+      const scale = Math.min(1,maximum / Math.max(original.width,original.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1,Math.round(original.width * scale))
+      canvas.height = Math.max(1,Math.round(original.height * scale))
+      canvas.getContext('2d').drawImage(original,0,0,canvas.width,canvas.height)
+      const data = canvas.toDataURL('image/webp',0.84)
+      if (data.length > 400000) throw Error('A imagem está pesada demais para salvar neste navegador.')
+      return data
+    } finally {
+      original.close()
+    }
+  }
+
+  function saveProfile(brand,key,value,assets = {}) {
+    const original = state
+    const next = {...state,organizations:state.organizations.map(item=>item.id===brand.id?{...item,[key]:value}:item),
+      brandAssets:{...state.brandAssets,...assets}}
+    const keep = new Set()
+    for (const template of [...next.organizations.map(item=>item.visual),...next.posts.map(post=>post.visual)]) {
+      if (!template) continue
+      for (const name of ['icon','logo','support','referenceArt']) keep.add(template[name])
+    }
+    next.brandAssets = Object.fromEntries(Object.entries(next.brandAssets).filter(([key])=>keep.has(key)))
+    try {
+      localStorage.setItem(storageKey,JSON.stringify(next))
+      state = next
+      save(key==='editorial'?'Linha editorial salva.':'Template visual salvo.')
+    } catch {
+      state = original
+      notifyStatus('Não foi possível salvar. Verifique o espaço e as permissões de armazenamento do navegador.')
+    }
+  }
+
+  function activateEditorial() {
+    const form = $('#editorial-settings')
+    const brand = org()
+    form.onsubmit = event => {
+      event.preventDefault()
+      const data = new FormData(form)
+      saveProfile(brand,'editorial',Object.fromEntries(editorialKeys.map(key=>[key,String(data.get(key) || '').trim()])))
+    }
+  }
+
+  function activateVisual() {
+    const form = $('#visual-settings')
+    const brand = org()
+    const current = visual(brand)
+    const staged = {}
+    const versions = {}
+    const pending = new Set()
+    const draw = () => {
+      $('#visual-settings-preview').innerHTML = renderArt({theme:'EXEMPLO · '+brand.name,title:'O próximo passo começa aqui.'},
+        dataForVisual(form,current),staged)
+    }
+    form.addEventListener('input',event=>{if(event.target.type!=='file') draw()})
+    form.addEventListener('click',event=>{
+      const key = event.target.closest('[data-clear-asset]')?.dataset.clearAsset
+      if (!key) return
+      versions[key] = (versions[key] || 0) + 1
+      pending.delete(key)
+      staged[key] = ''
+      form.elements[key].value = ''
+      setAssetMeta(form,key,'')
+      draw()
+    })
+    form.addEventListener('change',async event=>{
+      const file = event.target.files?.[0]
+      if (!file) return
+      const key = event.target.name
+      const version = versions[key] = (versions[key] || 0) + 1
+      pending.add(key)
+      try {
+        const data = await prepareImage(file,key)
+        if (!form.isConnected || version !== versions[key]) return
+        staged[key] = data
+        setAssetMeta(form,key,data)
+        draw()
+      } catch (error) {
+        if (form.isConnected && version === versions[key]) {
+          event.target.value = ''
+          notifyStatus(error.message || 'Não foi possível abrir a imagem.')
+        }
+      } finally {
+        if (version === versions[key]) pending.delete(key)
+      }
+    })
+    form.onsubmit = event=>{
+      event.preventDefault()
+      if (pending.size) return notifyStatus('Aguarde o processamento das imagens.')
+      const value = dataForVisual(form,current)
+      if (value.logoPosition === value.iconPosition && (staged.logo ?? assetSource(value.logo)) && (staged.icon ?? assetSource(value.icon))) {
+        return notifyStatus('Selecione cantos diferentes para a logo e o ícone.')
+      }
+      const assets = {}
+      for (const [key,data] of Object.entries(staged)) {
+        value[key] = data ? uid() : ''
+        if (data) assets[value[key]] = data
+      }
+      saveProfile(brand,'visual',value,assets)
+    }
+    draw()
+  }
+
+  function setAssetMeta(form,key,source) {
+    form.querySelector('[data-asset-meta="'+key+'"]').innerHTML = source ?
+      '<img src="'+e(source)+'" alt=""><small>Imagem pronta para salvar</small>' : '<small>Nenhuma imagem</small>'
+  }
+
+  function notifyStatus(message) {
+    const toast = $('#toast')
+    toast.textContent = message
+    toast.hidden = false
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(()=>{ toast.hidden=true },4000)
+  }
+
+  function copyBrief() {
+    const profile = editorial()
+    const template = visual()
+    const labels = ['Público','Objetivos','Serviços e pilares','Tom de voz','Regras de escrita','Ganchos de referência','Evite','Chamada para ação','Exemplos aprovados']
+    const text = ['Crie conteúdo para o Instagram de '+org().name+' em português do Brasil.',
+      ...editorialKeys.map((key,index)=>profile[key]?'## '+labels[index]+'\n'+profile[key]:'').filter(Boolean),
+      '## Direção visual\n'+template.artNotes+'\n'+ratioOptions[template.ratio]+' · Fundo '+template.background+' · Título '+template.text+' · Destaque '+template.accent+
+      '\nLogo em '+positionOptions[template.logoPosition]+' ('+template.logoSize+'%). Ícone em '+positionOptions[template.iconPosition]+' ('+template.iconSize+'%). Use os arquivos oficiais anexados e preserve as proporções.',
+      '## Entrega\nEntregue o serviço, o texto da arte, a legenda e a chamada para ação. Aguarde a aprovação do copy antes de gerar arte final.',
+      '## Pedido da campanha\nTema — [preencher]\nQuantidade e formato — [preencher]\nInformações confirmadas — [preencher]'
+    ].join('\n\n')
+    modal('Briefing da marca',field('Texto para reutilizar',area('brief',text,'readonly rows="12"')),
+      'Copiar texto',async()=>{
+        try { await navigator.clipboard.writeText(text); notifyStatus('Briefing copiado.') }
+        catch { dialog.querySelector('textarea').select(); notifyStatus('Selecione e copie o texto do briefing.') }
+      })
+  }
+
+  function manualDraft() {
+    if (!scoped('accounts').length) return accountEditor()
+    modal('Novo post',
+      field('Conta de destino',select('account',accountOptions()))+
+      field('Tema ou serviço',textInput('theme','','required maxlength="75"'))+
+      field('Título da arte',textInput('title','','required maxlength="110"'))+
+      field('Legenda',area('caption','','required maxlength="1600"')),
+      'Salvar rascunho',input=>{
+        const post = {id:uid(),org:org().id,account:input.account,theme:input.theme.trim(),
+          title:input.title.trim(),caption:input.caption.trim(),status:'draft',format:'Imagem única',
+          rule:'',date:'',visual:visual()}
+        if (!post.theme || !post.title || !post.caption) return notifyStatus('Preencha o tema, o título e a legenda.')
+        state.posts.unshift(post)
+        dialog.close()
+        save('Rascunho criado com o template da organização.')
+        postEditor(post)
+      })
+  }
+
+  return {editorial,visual,settingsNav,renderEditorial,renderVisual,renderArt,activateEditorial,activateVisual,copyBrief,manualDraft}
+})()

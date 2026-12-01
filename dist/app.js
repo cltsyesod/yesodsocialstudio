@@ -3,7 +3,7 @@
 const $ = selector => document.querySelector(selector)
 const main = $('#main')
 const dialog = $('#dialog')
-const tabs = {automacoes:'Automações', estudio:'Estúdio de Conteúdo', contas:'Contas de Instagram', historico:'Histórico'}
+const tabs = {'linha-editorial':'Linha editorial','template-visual':'Template visual',automacoes:'Automações', estudio:'Estúdio de Conteúdo', contas:'Contas de Instagram', historico:'Histórico'}
 const initial = {
   org: 'animal',
   organizations: [
@@ -40,7 +40,6 @@ const account = id => state.accounts.find(item => item.id === id)
 const handle = id => account(id) ? '@' + account(id).handle : 'Conta indisponível'
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 9)
 const e = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch])
-const color = () => /^#[0-9a-f]{6}$/i.test(org().color) ? org().color : '#533c91'
 const status = {draft:['Rascunho',''],review:['Em aprovação','wait'],changes:['Ajustes solicitados','wait'],approved:['Aprovado','good'],scheduled:['Agendado','violet'],published:['Publicado na demo','good']}
 const triggerName = {comment:'Comentário em post',dm:'Mensagem no Direct'}
 const actionName = {direct:'Enviar Direct',human:'Atendimento humano'}
@@ -76,11 +75,14 @@ function render() {
   $('#crumb').textContent = tabs[page]
   $('#workspace').innerHTML = state.organizations.map(item => option(item.id,item.name,org().id)).join('')
   document.querySelectorAll('[data-nav]').forEach(button => {
-    if (button.dataset.nav === page) button.setAttribute('aria-current','page')
+    if (button.dataset.nav === page || (button.dataset.nav === 'estudio' && ['linha-editorial','template-visual'].includes(page))) button.setAttribute('aria-current','page')
     else button.removeAttribute('aria-current')
   })
-  const pages = {automacoes:renderRules,estudio:renderStudio,contas:renderAccounts,historico:renderHistory}
+  const pages = {automacoes:renderRules,estudio:renderStudio,contas:renderAccounts,historico:renderHistory,
+    'linha-editorial':BrandStudio.renderEditorial,'template-visual':BrandStudio.renderVisual}
   main.innerHTML = pages[page]()
+  if (page === 'linha-editorial') BrandStudio.activateEditorial()
+  if (page === 'template-visual') BrandStudio.activateVisual()
 }
 function renderRules() {
   const rules = scoped('rules')
@@ -99,14 +101,13 @@ function flowCard(rule) {
     '<div class="flow-foot"><div class="actions">'+button('Prévia','test',rule.id)+button('Editar','rule',rule.id)+'</div>'+button(rule.active?'Pausar':'Ativar','toggle',rule.id)+'</div></article>'
 }
 function art(post) {
-  return '<div class="art" style="--art:'+color()+'"><small>'+e(org().name)+'</small><strong>'+e(post.title)+'</strong><small>'+e(post.theme)+'</small></div>'
+  return BrandStudio.renderArt(post)
 }
 function renderStudio() {
   const posts = scoped('posts')
-  return hero('PLANEJAMENTO EDITORIAL','Estúdio de Conteúdo','Crie arte e legenda juntas, revise os rascunhos e prepare as próximas publicações.','✦')+
+  return BrandStudio.settingsNav('estudio')+hero('PLANEJAMENTO EDITORIAL','Estúdio de Conteúdo','Crie arte e legenda juntas, revise os rascunhos e prepare as próximas publicações.','✦')+
     '<div class="metrics">'+metric('◫',posts.filter(p=>p.status==='draft'||p.status==='changes').length,'Rascunhos')+metric('◷',posts.filter(p=>p.status==='review').length,'Em aprovação','blue')+metric('✓',posts.filter(p=>['scheduled','published'].includes(p.status)).length,'Agendados ou publicados','green')+'</div>'+
-    '<div class="panel brand-summary"><div><strong>Perfil editorial · '+e(org().name)+'</strong><small><span class="swatch" style="--swatch:'+color()+'"></span>'+e(org().tone)+' · '+e(org().pillars)+'</small></div>'+button('Editar perfil','profile')+'</div>'+
-    section('Fila de conteúdo','Revise a arte, a legenda e a conta de destino.',button('✦ Gerar rascunhos','generate','','primary'))+
+    section('Fila de conteúdo','Revise o texto e a arte de cada conta.',button('Gerar exemplos','generate')+button('+ Novo post','manual-draft','','primary'))+
     (posts.length?'<div class="post-grid">'+posts.map(post=>'<article class="post">'+art(post)+'<div class="post-info">'+badge(...status[post.status])+'<h3>'+e(post.theme)+'</h3><small>'+e(post.format)+' · '+e(handle(post.account))+'</small>'+button('Abrir publicação','post',post.id)+'</div></article>').join('')+'</div>':empty('Gere o primeiro rascunho para esta organização.'))
 }
 function openInstagramPilot() {
@@ -259,18 +260,6 @@ function accountEditor() {
     })
   dialog.querySelector('input').oninput = event => event.target.setCustomValidity('')
 }
-function profileEditor() {
-  const current = org()
-  modal('Perfil editorial',field('Tom de voz',textInput('tone',current.tone,'required maxlength="80"'))+
-    field('Temas principais',textInput('pillars',current.pillars,'required maxlength="130"'))+
-    field('Chamada para ação preferida',textInput('cta',current.cta,'required maxlength="110"'))+
-    field('Referência de conteúdo da marca',area('reference',current.reference,'maxlength="450"'))+
-    field('Cor principal','<input type="color" name="color" value="'+color()+'">'),'Salvar perfil',data=>{
-      Object.assign(current,data)
-      dialog.close()
-      save('Perfil editorial atualizado.')
-    })
-}
 function makeDrafts() {
   if (!scoped('accounts').length) return accountEditor()
   modal('Gerar rascunhos',
@@ -278,27 +267,30 @@ function makeDrafts() {
     field('Tema da campanha',textInput('theme','','required maxlength="70" placeholder="Ex. Aula experimental"'))+
     '<div class="form-grid">'+field('Formato',select('format',option('Imagem única','Imagem única','')+option('Carrossel','Carrossel','')))+
     field('Quantidade',select('count',[1,2,3].map(n=>option(String(n),String(n),'2')).join('')))+'</div>'+
-    '<small>Geração simulada com templates e o perfil editorial da marca.</small>',
+    '<small>O gerador de exemplos usa regras locais. Use o briefing da linha editorial para criar copy em uma IA externa.</small>',
     'Gerar',data=>{
       const brand = org()
+      const profile = BrandStudio.editorial(brand)
       const theme = data.theme.trim()
-      const tone = normalize(brand.tone)
+      const tone = normalize(profile.tone || '')
+      const cta = (profile.cta || '').split('\n')[0].trim() || 'Saiba mais.'
       const warm = /acolhedor|motivador|proximo|amigavel/.test(tone)
       const titles = [theme,warm?'Seu próximo passo: '+theme:'Conheça '+theme,warm?'Que tal experimentar?':'Na prática: '+theme]
       const lead = warm ? 'Cada passo conta. Venha experimentar no seu ritmo.' : 'Descubra como isso funciona na prática.'
       const copy = [
-        theme+'. '+lead+' '+brand.cta+'.',
-        'Quer saber mais sobre '+theme.toLocaleLowerCase('pt-BR')+'? '+brand.cta+'.',
-        brand.name+' apresenta '+theme.toLocaleLowerCase('pt-BR')+'. '+brand.cta+'.'
+        theme+'. '+lead+' '+cta,
+        'Quer saber mais sobre '+theme.toLocaleLowerCase('pt-BR')+'? '+cta,
+        brand.name+' apresenta '+theme.toLocaleLowerCase('pt-BR')+'. '+cta
       ]
       for (let index=Number(data.count)-1;index>=0;index--) {
-        state.posts.unshift({id:uid(),org:brand.id,account:data.account,title:titles[index],theme,caption:copy[index],format:data.format,status:'draft',rule:'',date:''})
+        state.posts.unshift({id:uid(),org:brand.id,account:data.account,title:titles[index],theme,caption:copy[index],format:data.format,status:'draft',rule:'',date:'',visual:BrandStudio.visual(brand)})
       }
       dialog.close()
       save('Rascunhos de demonstração criados.')
     })
 }
 function updatePost(post, next, details) {
+  if (next === 'review' || next === 'approved') post.visual ??= BrandStudio.visual()
   post.status = next
   log(post.account,details,post.theme)
   save(details+'.')
@@ -315,7 +307,7 @@ function postEditor(post) {
     scheduled:button('Simular publicação agora','publish',post.id,'primary'),
     published:button('Simular comentário','linked-test',post.id)
   }
-  const slides = post.format === 'Carrossel' ? '<small>Slides complementares · '+e('Conheça '+post.theme.toLocaleLowerCase('pt-BR'))+' · '+e(org().cta)+'</small>' : ''
+  const slides = post.format === 'Carrossel' ? '<small>Slides complementares · '+e('Conheça '+post.theme.toLocaleLowerCase('pt-BR'))+' · '+e((BrandStudio.editorial().cta || '').split('\n')[0])+'</small>' : ''
   modal('Publicação · '+post.theme,art(post)+slides+
     '<div>'+badge(...status[post.status])+'</div>'+
     '<small>'+e(handle(post.account))+' · '+e(post.format)+(post.date?' · '+e(formatDate(post.date)):'')+'</small>'+
@@ -388,7 +380,8 @@ document.addEventListener('click',event=>{
     toggle:()=>{rule.active=!rule.active;save(rule.active?'Automação ativada.':'Automação pausada.')},
     account:accountEditor,
     'instagram-pilot':openInstagramPilot,
-    profile:profileEditor,
+    'copy-editorial':BrandStudio.copyBrief,
+    'manual-draft':BrandStudio.manualDraft,
     generate:makeDrafts,
     post:()=>postEditor(post),
     review:()=>updatePost(post,'review','Enviado para aprovação'),
@@ -404,3 +397,4 @@ document.addEventListener('click',event=>{
   actions[action]?.()
 })
 render()
+
