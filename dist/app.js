@@ -109,8 +109,72 @@ function renderStudio() {
     section('Fila de conteúdo','Revise a arte, a legenda e a conta de destino.',button('✦ Gerar rascunhos','generate','','primary'))+
     (posts.length?'<div class="post-grid">'+posts.map(post=>'<article class="post">'+art(post)+'<div class="post-info">'+badge(...status[post.status])+'<h3>'+e(post.theme)+'</h3><small>'+e(post.format)+' · '+e(handle(post.account))+'</small>'+button('Abrir publicação','post',post.id)+'</div></article>').join('')+'</div>':empty('Gere o primeiro rascunho para esta organização.'))
 }
+function openInstagramPilot() {
+  modal('Teste real de Instagram',
+    '<p>Use uma publicação de teste da conta profissional autorizada no painel da Meta.</p>'+
+    '<output class="panel" id="instagram-pilot-status" aria-live="polite">Verificando configuração…</output>'+
+    field('Chave do piloto','<input type="password" name="pilotKey" autocomplete="off" required>')+
+    '<div class="actions"><button type="submit" class="btn" name="operation" value="subscribe">Inscrever webhook</button>'+
+    '<button type="submit" class="btn primary" name="operation" value="list">Buscar comentários reais</button></div>'+
+    '<div id="instagram-pilot-results"></div>',
+    '',()=>{})
+  const form = dialog.querySelector('form')
+  const statusLabel = form.querySelector('output')
+  const results = form.querySelector('#instagram-pilot-results')
+  const controls = () => [...form.querySelectorAll('button[type="submit"]')]
+  controls().forEach(control=>{ control.disabled=true })
+  fetch('/api/instagram?status=1',{cache:'no-store'})
+    .then(response=>{
+      if (!response.ok) throw Error('Status indisponível')
+      return response.json()
+    })
+    .then(status=>{
+      statusLabel.textContent = status.configured ?
+        (status.automatic ? 'Piloto configurado · automação habilitada na Vercel.' : 'Piloto configurado · teste manual disponível.') :
+        'Aguardando configuração da conta profissional na Vercel.'
+      controls().forEach(control=>{ control.disabled=!status.configured })
+    })
+    .catch(()=>{ statusLabel.textContent='O serviço de integração está indisponível.' })
+
+  form.onsubmit = async event => {
+    event.preventDefault()
+    const operation = event.submitter?.value || 'list'
+    const data = new FormData(form)
+    const commentId = data.get('commentId')
+    if (operation === 'send' && (!commentId || !confirm('Enviar um Direct real para quem fez este comentário?'))) return
+    controls().forEach(control=>{ control.disabled=true })
+    statusLabel.textContent='Aguardando resposta do Instagram…'
+    try {
+      const response = await fetch('/api/instagram?operator=1',{
+        method:'POST',
+        headers:{'Content-Type':'application/json', Authorization:'Bearer '+data.get('pilotKey')},
+        body:JSON.stringify({action:operation,commentId})
+      })
+      const result = await response.json()
+      if (!response.ok) throw Error(result.error || 'O Instagram recusou a operação.')
+      if (operation === 'list') {
+        statusLabel.textContent='Leitura confirmada pelo Instagram. Palavra do teste: '+result.keyword
+        results.innerHTML=result.comments.length ?
+          field('Comentário de teste',select('commentId',result.comments.map(comment=>option(comment.id,formatDate(comment.timestamp)+' · ID '+comment.id,'')).join('')))+
+          '<div class="actions"><button type="submit" name="operation" value="send" class="btn primary">Enviar Direct real</button></div>' :
+          '<small>Nenhum comentário recente com a palavra exata no post configurado.</small>'
+      } else if (operation === 'send') {
+        statusLabel.textContent='O Instagram confirmou o envio do Direct.'
+        results.replaceChildren()
+      } else {
+        statusLabel.textContent='A Meta confirmou a inscrição da conta no webhook de comentários.'
+      }
+    } catch (error) {
+      statusLabel.textContent=error.message
+    } finally {
+      controls().forEach(control=>{ control.disabled=false })
+    }
+  }
+}
+
 function renderAccounts() {
-  return hero('CONEXÕES','Contas de Instagram','Separe os perfis de cada organização e escolha em qual conta cada fluxo vai rodar.','◎')+
+  return hero('CONEXÕES','Contas de Instagram','Teste uma conexão real ou explore as contas de demonstração da organização.','◎')+
+    '<section class="panel page-section">'+section('Conexão real · piloto','Faça um teste com uma conta profissional e uma publicação autorizadas na Meta.',button('Abrir teste real','instagram-pilot','','primary'))+'</section>'+
     '<section class="panel page-section">'+section('Contas desta organização',e(org().name),button('+ Adicionar conta de teste','account','','primary'))+
     (scoped('accounts').map(item=>'<div class="entry"><div class="channel-name"><span class="tile-icon">◎</span><div><strong>'+e(handle(item.id))+'</strong><small>Perfil de demonstração</small></div></div>'+badge('Simulada','violet')+'</div>').join('')||empty('Nenhuma conta cadastrada.'))+'</section>'
 }
@@ -323,6 +387,7 @@ document.addEventListener('click',event=>{
     event:()=>simulator(),
     toggle:()=>{rule.active=!rule.active;save(rule.active?'Automação ativada.':'Automação pausada.')},
     account:accountEditor,
+    'instagram-pilot':openInstagramPilot,
     profile:profileEditor,
     generate:makeDrafts,
     post:()=>postEditor(post),
