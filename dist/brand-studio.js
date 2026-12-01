@@ -108,7 +108,7 @@ const BrandStudio = (() => {
         sizeField('logoSize','Largura da logo (%)',current.logoSize,6,25)+
         sizeField('iconSize','Largura do ícone (%)',current.iconSize,6,25)+'</div>'+
         '<h3>Referências e imagem de apoio</h3><div class="form-grid">'+assetField('referenceArt','Arte aprovada de referência',current)+
-        assetField('support','Imagem de apoio padrão',current)+'</div>'+
+        assetField('support','Imagem de apoio padrão (encaixe no template)',current)+'</div>'+
         field('Direção visual para as próximas artes',area('artNotes',current.artNotes,'maxlength="2400"'))+
         '<div class="settings-footer">'+browserNote+'<button class="btn primary" type="submit">Salvar template visual</button></div>'+
       '</form><aside class="panel preview-panel"><h3>Prévia do template</h3>'+
@@ -125,7 +125,8 @@ const BrandStudio = (() => {
     const mark = (key,where,width) => source(key) ?
       '<span class="art-mark art-mark-'+key+' art-'+where+(template[key]===yesodAssets[key]?' art-yesod-'+key:'')+'" style="--mark:'+width+'%"><img src="'+e(source(key))+'" alt=""></span>' : ''
     const photo = suppliedFiles.portrait ?? assetSource(post.portrait?.asset)
-    const framed = photo ? '<div class="art-portrait"><img src="'+e(photo)+'" alt="" style="--focus-x:'+
+    const generated = photo && post.portrait?.mode === 'generated'
+    const framed = generated ? '<img class="art-generated-portrait" src="'+e(photo)+'" alt="">' : photo ? '<div class="art-portrait"><img src="'+e(photo)+'" alt="" style="--focus-x:'+
       percent(post.portrait?.focusX,0,100,50)+'%;--focus-y:'+percent(post.portrait?.focusY,0,100,35)+
       '%;--photo-fit:'+(post.portrait?.fit==='contain'?'contain':'cover')+'"></div>' : ''
     return '<div class="art-template'+(photo?' art-has-portrait':'')+'" style="--ratio:'+ratio+';--background:'+safeColor(template.background,visualDefaults.background)+
@@ -303,19 +304,25 @@ const BrandStudio = (() => {
     const current = post.portrait || {}
     const template = post.visual || visual(brand)
     let photo = assetSource(current.asset)
+    let original = current.mode === 'generated' ? '' : photo
+    let mode = current.mode || 'manual'
     let pending = false
     let version = 0
     modal('Foto na linha visual',
-      '<small>A foto recebe o enquadramento e o acabamento nas cores da marca. A imagem do rosto é preservada.</small>'+
+      '<small>Envie seu retrato para gerar um cenário novo seguindo a arte de referência e a direção visual da marca.</small>'+
       '<div class="portrait-preview"></div>'+
       field('Sua foto', '<input type="file" name="portrait" accept="image/png,image/jpeg,image/webp">')+
-      portraitFields(current)+
+      '<details class="portrait-manual"><summary>Ajustes do recorte manual</summary>'+portraitFields(current)+'</details>'+
+      '<div class="panel portrait-generation">'+field('Chave de acesso à geração', '<input type="password" name="artAccess" autocomplete="off">')+
+      '<small>Sua foto e a referência só são enviadas à OpenAI quando você clica em Gerar cenário com IA.</small>'+
+      '<p role="status" data-generation-status>Verificando disponibilidade…</p>'+
+      '<button type="button" class="btn primary" data-generate-portrait disabled>Gerar cenário com IA</button></div>'+
       '<div class="actions"><button type="button" class="btn" data-remove-portrait>Retirar foto</button></div>',
       'Aplicar neste post',()=>{
         if (pending) return notifyStatus('Aguarde o processamento da foto.')
         if (!photo && !current.asset) return notifyStatus('Selecione uma foto.')
         const asset = photo ? (photo === assetSource(current.asset) ? current.asset : uid()) : ''
-        const nextPost = {...post,visual:template,portrait:asset ? {...framing(),asset} : null,
+        const nextPost = {...post,visual:template,portrait:asset ? {...framing(),asset,mode} : null,
           status:post.status === 'approved' ? 'review' : post.status}
         const next = {...state,posts:state.posts.map(item=>item.id===post.id ? nextPost : item)}
         next.brandAssets = referencedAssets(next,asset ? {[asset]:photo} : {})
@@ -327,11 +334,15 @@ const BrandStudio = (() => {
       })
     const form = dialog.querySelector('form')
     const preview = form.querySelector('.portrait-preview')
+    const generate = form.querySelector('[data-generate-portrait]')
+    const generationStatus = form.querySelector('[data-generation-status]')
+    let enabled = false
     const framing = () => ({focusX:percent(form.elements.focusX.value,0,100,50),
       focusY:percent(form.elements.focusY.value,0,100,35),fit:form.elements.fit.value})
     const draw = () => {
-      preview.innerHTML = renderArt({...post,portrait:photo ? framing() : null},template,{portrait:photo})
+      preview.innerHTML = renderArt({...post,portrait:photo ? {...framing(),mode} : null},template,{portrait:photo})
       form.querySelector('[data-remove-portrait]').disabled = !photo && !pending
+      generate.disabled = !enabled || !original || pending
     }
     form.addEventListener('input',event=>{ if(event.target.type!=='file') draw() })
     form.elements.portrait.addEventListener('change',async event=>{
@@ -342,7 +353,10 @@ const BrandStudio = (() => {
       draw()
       try {
         const prepared = await prepareImage(file,'portrait')
-        if (selection === version && form.isConnected) photo = prepared
+        if (selection === version && form.isConnected) {
+          photo = original = prepared
+          mode = 'manual'
+        }
       } catch (error) {
         if (selection === version && form.isConnected) {
           event.target.value = ''
@@ -358,9 +372,56 @@ const BrandStudio = (() => {
     form.querySelector('[data-remove-portrait]').onclick = ()=>{
       version++
       pending = false
-      photo = ''
+      photo = original = ''
+      mode = 'manual'
       form.elements.portrait.value = ''
       draw()
+    }
+    fetch('/api/studio-art',{cache:'no-store'}).then(response=>{
+      if (!response.ok) throw Error('Serviço de geração indisponível.')
+      return response.json()
+    }).then(result=>{
+      if (!form.isConnected) return
+      enabled = result.enabled === true
+      generationStatus.textContent = enabled ?
+        'Revise a semelhança do retrato antes de aprovar a nova arte.' :
+        'A geração por IA aguarda configuração na Vercel.'
+      draw()
+    }).catch(error=>{ if(form.isConnected) generationStatus.textContent = error.message })
+
+    generate.onclick = async ()=>{
+      const access = form.elements.artAccess.value.trim()
+      if (!access) { form.elements.artAccess.focus(); generationStatus.textContent='Informe a chave de acesso.'; return }
+      const selection = ++version
+      pending = true
+      draw()
+      generationStatus.textContent = 'Criando uma nova composição…'
+      try {
+        const body = new FormData()
+        body.set('photo',await (await fetch(original)).blob(),'retrato.webp')
+        const reference = assetSource(template.referenceArt)
+        if (reference) {
+          const image = await fetch(reference)
+          if (!image.ok) throw Error('Não foi possível carregar a arte de referência.')
+          body.set('reference',await image.blob(),'referencia.webp')
+        }
+        body.set('notes',template.artNotes)
+        body.set('theme',post.theme)
+        body.set('ratio',template.ratio)
+        body.set('palette',[template.background,template.text,template.accent].join(', '))
+        if (selection !== version || !form.isConnected) return
+        const response = await fetch('/api/studio-art',{method:'POST',headers:{Authorization:'Bearer '+access},body})
+        if (!response.ok) throw Error((await response.json()).error || 'Falha ao gerar a arte.')
+        const result = await prepareImage(await response.blob(),'portrait')
+        if (selection !== version || !form.isConnected) return
+        photo = result
+        mode = 'generated'
+        generationStatus.textContent = 'Prévia pronta. Confira seu rosto e a composição antes de aplicar.'
+      } catch (error) {
+        if (selection === version && form.isConnected) generationStatus.textContent = error.message
+      } finally {
+        if (selection === version && form.isConnected) { pending = false; draw() }
+      }
     }
     draw()
   }
