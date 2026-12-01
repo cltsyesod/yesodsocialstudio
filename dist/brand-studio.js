@@ -124,10 +124,14 @@ const BrandStudio = (() => {
     const position = (value,fallback) => Object.hasOwn(positionOptions,value) ? value : fallback
     const mark = (key,where,width) => source(key) ?
       '<span class="art-mark art-mark-'+key+' art-'+where+(template[key]===yesodAssets[key]?' art-yesod-'+key:'')+'" style="--mark:'+width+'%"><img src="'+e(source(key))+'" alt=""></span>' : ''
-    return '<div class="art-template" style="--ratio:'+ratio+';--background:'+safeColor(template.background,visualDefaults.background)+
+    const photo = suppliedFiles.portrait ?? assetSource(post.portrait?.asset)
+    const framed = photo ? '<div class="art-portrait"><img src="'+e(photo)+'" alt="" style="--focus-x:'+
+      percent(post.portrait?.focusX,0,100,50)+'%;--focus-y:'+percent(post.portrait?.focusY,0,100,35)+
+      '%;--photo-fit:'+(post.portrait?.fit==='contain'?'contain':'cover')+'"></div>' : ''
+    return '<div class="art-template'+(photo?' art-has-portrait':'')+'" style="--ratio:'+ratio+';--background:'+safeColor(template.background,visualDefaults.background)+
       ';--copy-color:'+safeColor(template.text,visualDefaults.text)+';--accent:'+safeColor(template.accent,visualDefaults.accent)+
       ';--headline:'+font+'cqi;--art-align:'+(template.alignment==='center'?'center':'left')+'">'+
-      (source('support')?'<img class="art-support" src="'+e(source('support'))+'" alt="">':'')+
+      (framed || (source('support')?'<img class="art-support" src="'+e(source('support'))+'" alt="">':''))+
       '<div class="art-copy"><small>'+e(post.theme)+'</small><strong>'+e(post.title)+'</strong></div>'+
       mark('logo',position(template.logoPosition,'bottom-left'),logoSize)+
       mark('icon',position(template.iconPosition,'top-right'),iconSize)+'</div>'
@@ -163,16 +167,19 @@ const BrandStudio = (() => {
     }
   }
 
-  function saveProfile(brand,key,value,assets = {}) {
-    const original = state
-    const next = {...state,organizations:state.organizations.map(item=>item.id===brand.id?{...item,[key]:value}:item),
-      brandAssets:{...state.brandAssets,...assets}}
-    const keep = new Set()
+  function referencedAssets(next,assets) {
+    const keep = new Set(next.posts.map(post=>post.portrait?.asset))
     for (const template of [...next.organizations.map(item=>item.visual),...next.posts.map(post=>post.visual)]) {
       if (!template) continue
       for (const name of ['icon','logo','support','referenceArt']) keep.add(template[name])
     }
-    next.brandAssets = Object.fromEntries(Object.entries(next.brandAssets).filter(([key])=>keep.has(key)))
+    return Object.fromEntries(Object.entries({...next.brandAssets,...assets}).filter(([key])=>keep.has(key)))
+  }
+
+  function saveProfile(brand,key,value,assets = {}) {
+    const original = state
+    const next = {...state,organizations:state.organizations.map(item=>item.id===brand.id?{...item,[key]:value}:item)}
+    next.brandAssets = referencedAssets(next,assets)
     try {
       localStorage.setItem(storageKey,JSON.stringify(next))
       state = next
@@ -284,6 +291,80 @@ const BrandStudio = (() => {
       })
   }
 
+  function portraitFields(portrait) {
+    return '<div class="form-grid">'+
+      field('Enquadramento horizontal (%)',textInput('focusX',portrait?.focusX ?? 50,'type="number" min="0" max="100" required'))+
+      field('Enquadramento vertical (%)',textInput('focusY',portrait?.focusY ?? 35,'type="number" min="0" max="100" required'))+'</div>'+
+      field('Ajuste da foto',select('fit',options({cover:'Preencher o espaço',contain:'Mostrar a foto inteira'},portrait?.fit || 'cover')))
+  }
+
+  function portraitEditor(post) {
+    const brand = org()
+    const current = post.portrait || {}
+    const template = post.visual || visual(brand)
+    let photo = assetSource(current.asset)
+    let pending = false
+    let version = 0
+    modal('Foto na linha visual',
+      '<small>A foto recebe o enquadramento e o acabamento nas cores da marca. A imagem do rosto é preservada.</small>'+
+      '<div class="portrait-preview"></div>'+
+      field('Sua foto', '<input type="file" name="portrait" accept="image/png,image/jpeg,image/webp">')+
+      portraitFields(current)+
+      '<div class="actions"><button type="button" class="btn" data-remove-portrait>Retirar foto</button></div>',
+      'Aplicar neste post',()=>{
+        if (pending) return notifyStatus('Aguarde o processamento da foto.')
+        if (!photo && !current.asset) return notifyStatus('Selecione uma foto.')
+        const asset = photo ? (photo === assetSource(current.asset) ? current.asset : uid()) : ''
+        const nextPost = {...post,visual:template,portrait:asset ? {...framing(),asset} : null,
+          status:post.status === 'approved' ? 'review' : post.status}
+        const next = {...state,posts:state.posts.map(item=>item.id===post.id ? nextPost : item)}
+        next.brandAssets = referencedAssets(next,asset ? {[asset]:photo} : {})
+        try { localStorage.setItem(storageKey,JSON.stringify(next)) }
+        catch { return notifyStatus('Não foi possível salvar a foto. Verifique o espaço no navegador.') }
+        state = next
+        save('Composição atualizada.')
+        postEditor(nextPost)
+      })
+    const form = dialog.querySelector('form')
+    const preview = form.querySelector('.portrait-preview')
+    const framing = () => ({focusX:percent(form.elements.focusX.value,0,100,50),
+      focusY:percent(form.elements.focusY.value,0,100,35),fit:form.elements.fit.value})
+    const draw = () => {
+      preview.innerHTML = renderArt({...post,portrait:photo ? framing() : null},template,{portrait:photo})
+      form.querySelector('[data-remove-portrait]').disabled = !photo && !pending
+    }
+    form.addEventListener('input',event=>{ if(event.target.type!=='file') draw() })
+    form.elements.portrait.addEventListener('change',async event=>{
+      const file = event.target.files?.[0]
+      if (!file) return
+      const selection = ++version
+      pending = true
+      draw()
+      try {
+        const prepared = await prepareImage(file,'portrait')
+        if (selection === version && form.isConnected) photo = prepared
+      } catch (error) {
+        if (selection === version && form.isConnected) {
+          event.target.value = ''
+          notifyStatus(error.message || 'Não foi possível abrir a foto.')
+        }
+      } finally {
+        if (selection === version && form.isConnected) {
+          pending = false
+          draw()
+        }
+      }
+    })
+    form.querySelector('[data-remove-portrait]').onclick = ()=>{
+      version++
+      pending = false
+      photo = ''
+      form.elements.portrait.value = ''
+      draw()
+    }
+    draw()
+  }
+
   function manualDraft() {
     if (!scoped('accounts').length) return accountEditor()
     modal('Novo post',
@@ -303,5 +384,5 @@ const BrandStudio = (() => {
       })
   }
 
-  return {editorial,visual,settingsNav,renderEditorial,renderVisual,renderArt,activateEditorial,activateVisual,copyBrief,manualDraft}
+  return {editorial,visual,settingsNav,renderEditorial,renderVisual,renderArt,activateEditorial,activateVisual,copyBrief,manualDraft,portraitEditor}
 })()

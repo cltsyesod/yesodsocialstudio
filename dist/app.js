@@ -315,7 +315,7 @@ function postEditor(post) {
     (editable ? field('Texto da arte',textInput('title',post.title,'required maxlength="110"'))+field('Legenda',area('caption',post.caption,'required maxlength="1600"'))+
       field('Automação de comentários',select('rule',option('','Sem automação vinculada',post.rule)+available.map(r=>option(r.id,r.name,post.rule)).join(''))) :
       '<p>'+e(post.caption)+'</p><small>'+e(scoped('rules').find(r=>r.id===post.rule)?.name || 'Sem automação vinculada')+'</small>')+
-    '<div class="actions">'+(editable?'<button type="submit" class="btn">Salvar alterações</button>':'')+actions[post.status]+'</div>',
+    '<div class="actions">'+(editable?button(post.portrait?'Ajustar foto':'Combinar foto com a marca','portrait',post.id)+'<button type="submit" class="btn">Salvar alterações</button>':'')+actions[post.status]+'</div>',
     '',data=>{
       if (post.title===data.title && post.caption===data.caption && post.rule===data.rule) return
       Object.assign(post,data)
@@ -363,7 +363,7 @@ document.addEventListener('click',event=>{
   const {action,id} = button.dataset
   const rule = scoped('rules').find(r=>r.id===id)
   const post = scoped('posts').find(p=>p.id===id)
-  if (post && ['review','approve','changes','schedule','publish'].includes(action)) {
+  if (post && ['review','approve','changes','schedule','publish','portrait'].includes(action)) {
     const form = dialog.querySelector('form')
     const edits = new FormData(form)
     if (edits.has('title') && ['title','caption','rule'].some(key=>edits.get(key)!==post[key])) {
@@ -384,6 +384,7 @@ document.addEventListener('click',event=>{
     'manual-draft':BrandStudio.manualDraft,
     generate:makeDrafts,
     post:()=>postEditor(post),
+    portrait:()=>BrandStudio.portraitEditor(post),
     review:()=>updatePost(post,'review','Enviado para aprovação'),
     approve:()=>updatePost(post,'approved','Publicação aprovada'),
     changes:()=>modal('Pedir ajustes',field('O que precisa mudar?',area('feedback','','required maxlength="450"')),'Registrar pedido',data=>{

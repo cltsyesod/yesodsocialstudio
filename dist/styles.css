@@ -47,3 +47,9 @@ main{max-width:1500px;margin:auto;padding:32px 34px 46px}.hero{position:relative
 .dialog-body .art-template{width:min(100%,300px);justify-self:center}
 @media(max-width:900px){.settings-layout{grid-template-columns:1fr}.preview-panel{position:static}.preview-panel .art-template{max-width:340px}}
 
+
+.art-portrait{position:absolute;z-index:-1;right:0;bottom:0;width:67%;height:61%;overflow:hidden;background:radial-gradient(ellipse at 70% 78%,color-mix(in srgb,var(--accent) 45%,var(--background)),var(--background) 75%)}
+.art-portrait img{display:block;width:100%;height:100%;object-fit:var(--photo-fit);object-position:var(--focus-x) var(--focus-y)}
+.art-portrait::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to right,var(--background),transparent 27%),linear-gradient(to bottom,var(--background),transparent 21%),linear-gradient(to top,color-mix(in srgb,var(--accent) 42%,transparent),transparent 25%)}
+.art-has-portrait .art-copy{inset-block-start:21%;text-shadow:0 2px 9px var(--background)}
+.dialog-body .portrait-preview{display:grid;justify-items:center}
