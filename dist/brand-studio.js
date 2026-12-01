@@ -314,7 +314,7 @@ const BrandStudio = (() => {
       field('Sua foto', '<input type="file" name="portrait" accept="image/png,image/jpeg,image/webp">')+
       '<details class="portrait-manual"><summary>Ajustes do recorte manual</summary>'+portraitFields(current)+'</details>'+
       '<div class="panel portrait-generation">'+field('Chave de acesso à geração', '<input type="password" name="artAccess" autocomplete="off">')+
-      '<small>Sua foto e a referência só são enviadas à OpenAI quando você clica em Gerar cenário com IA.</small>'+
+      '<small data-generation-provider>A foto e a referência são enviadas ao provedor de imagem quando você solicita a geração.</small>'+
       '<p role="status" data-generation-status>Verificando disponibilidade…</p>'+
       '<button type="button" class="btn primary" data-generate-portrait disabled>Gerar cenário com IA</button></div>'+
       '<div class="actions"><button type="button" class="btn" data-remove-portrait>Retirar foto</button></div>',
@@ -383,6 +383,10 @@ const BrandStudio = (() => {
     }).then(result=>{
       if (!form.isConnected) return
       enabled = result.enabled === true
+      if (result.provider) {
+        form.querySelector('[data-generation-provider]').textContent =
+          'Ao gerar, sua foto e a referência serão enviadas via '+result.provider+' ao modelo de imagem.'
+      }
       generationStatus.textContent = enabled ?
         'Revise a semelhança do retrato antes de aprovar a nova arte.' :
         'A geração por IA aguarda configuração na Vercel.'
